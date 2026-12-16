@@ -1,0 +1,10 @@
+{
+  "name": "sk-keycode-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SK KeyCode - Key of Success (SK Classes Full-Stack Educational Platform)",
+  "scripts": {
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build"
+  }
+}

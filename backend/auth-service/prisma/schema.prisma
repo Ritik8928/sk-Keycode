@@ -1,0 +1,56 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String             @id @default(cuid())
+  studentId        String             @unique
+  applicationId    String?
+  name             String
+  fatherName       String?
+  motherName       String?
+  dob              String?
+  gender           String?
+  email            String             @unique
+  passwordHash     String
+  role             String             @default("STUDENT")
+  status           String             @default("ACTIVE")
+  course           String?
+  batchTiming      String?            @default("Evening")
+  education        String?
+  phone            String?
+  whatsapp         String?
+  address          String?
+  city             String?
+  state            String?
+  pincode          String?
+  source           String?
+  admissionMessage String?
+  headline         String?
+  bio              String?
+  skillsJson       String             @default("[]")
+  githubUrl        String?
+  linkedinUrl      String?
+  websiteUrl       String?
+  isPublic         Boolean            @default(false)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  projects         PortfolioProject[]
+}
+
+model PortfolioProject {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  description String
+  techStack   String
+  repoUrl     String?
+  liveUrl     String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

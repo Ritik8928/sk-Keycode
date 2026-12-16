@@ -1,0 +1,346 @@
+.wrapper {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 28px 20px 72px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.title {
+  font-family: var(--font-jakarta), sans-serif;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 800;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filterBtn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filterActive {
+  border-color: var(--primary);
+  background: rgba(99, 102, 241, 0.16);
+  color: var(--primary);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 330px 1fr;
+  gap: 18px;
+}
+
+.problemList {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px;
+  max-height: 700px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.problemItem {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--bg-card);
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.problemActive {
+  border-color: var(--primary);
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.diffEasy { color: #10b981; font-size: 0.76rem; font-weight: 700; }
+.diffMedium { color: #f59e0b; font-size: 0.76rem; font-weight: 700; }
+.diffHard { color: #ef4444; font-size: 0.76rem; font-weight: 700; }
+.diffDifficult { color: #c084fc; font-size: 0.76rem; font-weight: 700; }
+
+.searchInput {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  outline: none;
+  margin-bottom: 4px;
+}
+
+.searchInput:focus {
+  border-color: var(--primary);
+}
+
+.signatureBanner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  font-size: 0.84rem;
+}
+
+.clearBtn {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clearBtn:hover {
+  border-color: var(--primary);
+  color: var(--text-primary);
+}
+
+.workspace {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.exampleBox {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.84rem;
+}
+
+.editorBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.select {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.submitBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, var(--primary), var(--secondary));
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.resultsBox {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.caseRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.8rem;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .problemList {
+    max-height: 240px;
+  }
+}
+
+@media (max-width: 640px) {
+  .wrapper {
+    padding: 18px 12px 96px;
+  }
+
+  .filterBtn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .workspace {
+    padding: 16px 12px;
+    gap: 12px;
+  }
+
+  .editorBar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .select {
+    width: 100%;
+  }
+
+  .submitBtn {
+    flex: 1;
+    justify-content: center;
+    padding: 10px 14px;
+  }
+
+  .caseRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    word-break: break-word;
+  }
+}
+
+.certMilestoneCard {
+  margin-bottom: 20px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(201, 166, 83, 0.38);
+  background: linear-gradient(135deg, rgba(21, 41, 84, 0.16), rgba(201, 166, 83, 0.1));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.certMilestoneTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.certIconLocked,
+.certIconUnlocked {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.certIconLocked {
+  background: rgba(99, 102, 241, 0.14);
+  color: var(--primary);
+}
+
+.certIconUnlocked {
+  background: rgba(201, 166, 83, 0.22);
+  color: #eab308;
+}
+
+.certMilestoneTitle {
+  display: block;
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.certMilestoneSub {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.certMilestoneActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.certActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #152954, #284b96);
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.certPortfolioLink {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.certProgressTrack {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.certProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6366f1, #eab308);
+  transition: width 0.25s ease;
+}

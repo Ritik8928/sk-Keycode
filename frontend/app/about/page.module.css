@@ -1,0 +1,209 @@
+.wrapper {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 36px 20px 80px;
+}
+
+.hero {
+  text-align: center;
+  max-width: 780px;
+  margin: 0 auto 32px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--primary);
+  margin-bottom: 12px;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.title {
+  font-family: var(--font-jakarta), sans-serif;
+  font-size: clamp(1.45rem, 2.7vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+
+.titleAccent {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.subtitle {
+  color: var(--text-secondary);
+  font-size: 0.96rem;
+  line-height: 1.62;
+}
+
+.founderCard {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 28px;
+  padding: 28px;
+  border-radius: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-glow);
+  margin-bottom: 28px;
+}
+
+.founderLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.founderBadge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.founderName {
+  font-family: var(--font-jakarta), sans-serif;
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.founderRoles {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #10b981;
+  line-height: 1.45;
+}
+
+.founderStory {
+  font-size: 0.92rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.credentialsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.credItem {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.credItem strong {
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.credItem span {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 28px;
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 22px;
+}
+
+.cardTitle {
+  font-size: 1.04rem;
+  font-weight: 700;
+  margin: 10px 0 6px;
+}
+
+.cardText {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.contactStrip {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  margin-bottom: 32px;
+}
+
+.contactStripItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.contactStripItem strong {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.contactStripItem p {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+@media (max-width: 900px) {
+  .founderCard {
+    grid-template-columns: 1fr;
+  }
+
+  .contactStrip {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .wrapper {
+    padding: 22px 14px 90px;
+  }
+
+  .founderCard {
+    padding: 20px 16px;
+  }
+
+  .credentialsGrid,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,129 @@
+version: '3.9'
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: sk-mongo
+    ports:
+      - '27017:27017'
+    volumes:
+      - sk_mongo_data:/data/db
+
+  auth-service:
+    build: ./backend/auth-service
+    container_name: sk-auth-service
+    ports:
+      - '4001:4001'
+    environment:
+      - PORT=4001
+      - DATABASE_URL=file:./auth.sqlite
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=http://localhost:3000
+
+  notes-service:
+    build: ./backend/notes-service
+    container_name: sk-notes-service
+    ports:
+      - '4002:4002'
+    environment:
+      - PORT=4002
+      - DATABASE_URL=file:./notes.sqlite
+      - CORS_ORIGIN=http://localhost:3000
+
+  editor-service:
+    build: ./backend/editor-service
+    container_name: sk-editor-service
+    ports:
+      - '4003:4003'
+    environment:
+      - PORT=4003
+      - DATABASE_URL=file:./editor.sqlite
+      - CORS_ORIGIN=http://localhost:3000
+
+  progress-service:
+    build: ./backend/progress-service
+    container_name: sk-progress-service
+    ports:
+      - '4004:4004'
+    environment:
+      - PORT=4004
+      - DATABASE_URL=file:./progress.sqlite
+      - CORS_ORIGIN=http://localhost:3000
+
+  practice-service:
+    build: ./backend/practice-service
+    container_name: sk-practice-service
+    ports:
+      - '4005:4005'
+    environment:
+      - PORT=4005
+      - DATABASE_URL=file:./practice.sqlite
+      - CORS_ORIGIN=http://localhost:3000
+
+  contact-service:
+    build: ./backend/contact-service
+    container_name: sk-contact-service
+    ports:
+      - '4006:4006'
+    environment:
+      - PORT=4006
+      - DATABASE_URL=file:./contact.sqlite
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=http://localhost:3000
+
+  chatbot-service:
+    build: ./backend/chatbot-service
+    container_name: sk-chatbot-service
+    depends_on:
+      - mongo
+    ports:
+      - '4007:4007'
+    environment:
+      - PORT=4007
+      - MONGODB_URI=mongodb://mongo:27017/skchat
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=llama-3.3-70b-versatile
+      - CORS_ORIGIN=http://localhost:3000
+
+  admission-service:
+    build: ./backend/admission-service
+    container_name: sk-admission-service
+    ports:
+      - '4008:4008'
+    environment:
+      - PORT=4008
+      - DATABASE_URL=file:./admission.sqlite
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=http://localhost:3000
+
+  frontend:
+    build: ./frontend
+    container_name: sk-keycode-frontend
+    depends_on:
+      - auth-service
+      - notes-service
+      - editor-service
+      - progress-service
+      - practice-service
+      - contact-service
+      - chatbot-service
+      - admission-service
+    ports:
+      - '3000:3000'
+    environment:
+      - NEXT_PUBLIC_WHATSAPP_NUMBER=${NEXT_PUBLIC_WHATSAPP_NUMBER:-919876543210}
+      - NEXT_PUBLIC_INSTITUTE_NAME=${NEXT_PUBLIC_INSTITUTE_NAME:-SK Classes}
+      - NEXT_PUBLIC_INSTITUTE_ADDRESS=${NEXT_PUBLIC_INSTITUTE_ADDRESS:-2nd Floor, Vidya Bhavan Complex, Station Road, Pune - 411001}
+      - NEXT_PUBLIC_INSTITUTE_PHONE=${NEXT_PUBLIC_INSTITUTE_PHONE:-+91 98765 43210}
+      - NEXT_PUBLIC_INSTITUTE_EMAIL=${NEXT_PUBLIC_INSTITUTE_EMAIL:-info@skclasses.com}
+      - NEXT_PUBLIC_AUTH_SERVICE_URL=http://localhost:4001
+      - NEXT_PUBLIC_NOTES_SERVICE_URL=http://localhost:4002
+      - NEXT_PUBLIC_EDITOR_SERVICE_URL=http://localhost:4003
+      - NEXT_PUBLIC_PROGRESS_SERVICE_URL=http://localhost:4004
+      - NEXT_PUBLIC_PRACTICE_SERVICE_URL=http://localhost:4005
+      - NEXT_PUBLIC_CONTACT_SERVICE_URL=http://localhost:4006
+      - NEXT_PUBLIC_CHATBOT_SERVICE_URL=http://localhost:4007
+      - NEXT_PUBLIC_ADMISSION_SERVICE_URL=http://localhost:4008
+
+volumes:
+  sk_mongo_data:

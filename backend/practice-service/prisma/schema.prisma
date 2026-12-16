@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Problem {
+  id              String       @id @default(cuid())
+  slug            String       @unique
+  title           String
+  difficulty      String
+  category        String
+  description     String
+  examplesJson    String
+  constraints     String
+  starterCodeJson String
+  testCasesJson   String
+  functionName    String
+  hints           String
+  order           Int          @default(0)
+  submissions     Submission[]
+}
+
+model Submission {
+  id          String   @id @default(cuid())
+  userId      String
+  problemId   String
+  language    String
+  code        String
+  status      String
+  passedCount Int
+  totalCount  Int
+  runtimeMs   Int
+  createdAt   DateTime @default(now())
+  problem     Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+}

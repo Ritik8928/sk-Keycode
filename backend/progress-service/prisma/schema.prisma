@@ -1,0 +1,48 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model TopicProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  subjectSlug String
+  topicSlug   String
+  completed   Boolean  @default(true)
+  completedAt DateTime @default(now())
+
+  @@unique([userId, subjectSlug, topicSlug])
+}
+
+model ProblemProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  problemSlug String
+  difficulty  String
+  solvedAt    DateTime @default(now())
+
+  @@unique([userId, problemSlug])
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  xpEarned  Int      @default(10)
+  createdAt DateTime @default(now())
+}
+
+model UserStats {
+  userId         String   @id
+  streakDays     Int      @default(1)
+  lastActiveDate String
+  totalSolved    Int      @default(0)
+  totalNotesRead Int      @default(0)
+  xp             Int      @default(0)
+  updatedAt      DateTime @updatedAt
+}

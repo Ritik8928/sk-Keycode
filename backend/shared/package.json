@@ -1,0 +1,15 @@
+{
+  "name": "sk-keycode-shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared MongoDB Atlas connection, Mongoose schemas, and auth isolation middleware for SK KeyCode",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5",
+    "sql.js": "^1.12.0",
+    "zod": "^3.24.1"
+  }
+}

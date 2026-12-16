@@ -1,0 +1,21 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model CodeSnippet {
+  id              String   @id @default(cuid())
+  userId          String?
+  title           String
+  language        String
+  code            String
+  stdin           String?
+  output          String?
+  executionTimeMs Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}

@@ -1,0 +1,38 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Subject {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  category    String  @default("Languages")
+  description String
+  icon        String
+  color       String
+  order       Int     @default(0)
+  topics      Topic[]
+}
+
+model Topic {
+  id              String   @id @default(cuid())
+  subjectId       String
+  slug            String
+  title           String
+  difficulty      String
+  readTime        String
+  summary         String
+  contentMarkdown String
+  codeExample     String
+  language        String   @default("javascript")
+  order           Int      @default(0)
+  createdAt       DateTime @default(now())
+  subject         Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, slug])
+}
