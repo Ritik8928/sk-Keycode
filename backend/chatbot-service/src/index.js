@@ -3,6 +3,9 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const Groq = require('groq-sdk');
+const path = require('path');
+
+require('dotenv').config({ path: path.resolve(__dirname, '../../../.env'), override: false });
 
 const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
 const { ChatSession } = require('../../shared/models');
@@ -13,10 +16,10 @@ const PORT = process.env.PORT || 4007;
 
 const PREFERRED_MODELS = [
   process.env.GROQ_MODEL,
-  'llama-3.3-70b-versatile',
-  'openai/gpt-oss-120b',
   'openai/gpt-oss-20b',
   'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b',
+  'llama-3.3-70b-versatile',
   'llama-3.1-8b-instant',
 ].filter(Boolean);
 let resolvedGroqModel = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
@@ -53,11 +56,10 @@ async function appendMessages(sessionId, reqUser, newMsgs) {
   if (existing && !assertSessionOwnership(existing, reqUser)) {
     throw Object.assign(new Error('Forbidden chat session'), { statusCode: 403 });
   }
-  const ownerId = reqUser?.userId || 'guest';
   await ChatSession.findOneAndUpdate(
     { sessionId },
     {
-      $setOnInsert: { sessionId, userId: ownerId },
+      $setOnInsert: reqUser?.userId ? { sessionId } : { sessionId, userId: 'guest' },
       $push: { messages: { $each: newMsgs } },
       ...(reqUser?.userId ? { $set: { userId: reqUser.userId } } : {}),
     },
@@ -71,13 +73,12 @@ function buildSystemPrompt(pageContext = '/') {
 Current user route/page context: "${pageContext}"
 
 Your capabilities and guidelines:
+0. Keep every reply proportional to the question. Answer only what the user asked, concisely by default: 1–3 sentences for simple questions. For complex requests, include only the explanation, code, or steps requested. Add examples, extra tips, greetings, promotions, or follow-up suggestions only when asked for or needed to answer accurately.
 1. Teach C, C++, Java, Python, JavaScript, DSA, Algorithms, SQL, and Full-Stack Development clearly with concise code examples and complexity analysis.
 2. Guide students on SK Classes admissions:
-   - Guide students on SK Classes admissions:
    - Institute Name: SK Classes (Type: Education), founded by Prof. Sahil Ibrahim Khan.
    - Address: Patel Mohalla, Near Jama Masjid, Panvel, Navi Mumbai, 410206, India.
    - Mobile / WhatsApp: +91 98202 14679 | Email: skclassess1@gmail.com.
-   - Add: Patel Mohalla Near jama Masjid Panvel, Navi Mumbai, 410206, India.
    - Direct them to the "Join SK / Admission" page (/admission) where they receive an instant Application ID (SKC-YYYY-XXXXX) and a downloadable Black & White PDF Acknowledgment.
    - Mention courses offered: C Programming, C++, Java, Python, Web Dev, DSA, Full Stack.
    - Mention batch timings: Morning, Afternoon, Evening, Weekend.
@@ -106,13 +107,16 @@ function getGroqClient() {
   return new Groq({ apiKey: key });
 }
 
+let modelResolvedFromApi = false;
 async function resolveWorkingModel(groq) {
+  if (modelResolvedFromApi && resolvedGroqModel) return resolvedGroqModel;
   try {
     const list = await groq.models.list();
     const available = new Set((list.data || []).map((m) => m.id));
     for (const candidate of PREFERRED_MODELS) {
       if (available.has(candidate)) {
         resolvedGroqModel = candidate;
+        modelResolvedFromApi = true;
         return candidate;
       }
     }
@@ -121,6 +125,7 @@ async function resolveWorkingModel(groq) {
     );
     if (chatCandidate) {
       resolvedGroqModel = chatCandidate.id;
+      modelResolvedFromApi = true;
       return chatCandidate.id;
     }
   } catch (err) {
@@ -168,21 +173,37 @@ app.delete('/api/chatbot/history/:sessionId', optionalAuth, async (req, res) => 
 
 app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
   const { sessionId = 'default', message, pageContext = '/' } = req.body || {};
-  if (!message || !String(message).trim()) {
+  const userText = String(message || '').trim();
+  const safeSessionId = String(sessionId || 'default').trim().slice(0, 120) || 'default';
+  if (!userText) {
     return res.status(400).json({ error: 'Message is required' });
   }
+  if (userText.length > 8000) {
+    return res.status(400).json({ error: 'Message is too long (max 8000 characters)' });
+  }
 
-  const historyResult = await getSessionMessages(sessionId, req.user);
+  let historyResult;
+  try {
+    historyResult = await getSessionMessages(safeSessionId, req.user);
+  } catch (err) {
+    console.error('Chatbot history precheck error:', err);
+    return res.status(500).json({ error: 'Failed to load chat session' });
+  }
   if (!historyResult.allowed) {
     return res.status(403).json({ error: 'Forbidden: Chat session belongs to another student.' });
   }
 
+  let clientClosed = false;
+  req.on('close', () => {
+    clientClosed = true;
+  });
+
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
-  const userText = String(message).trim();
   const recentHistory = historyResult.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
   const groq = getGroqClient();
 
@@ -191,9 +212,10 @@ app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
   try {
     if (groq) {
       let stream;
+      const modelToUse = await resolveWorkingModel(groq);
       try {
         stream = await groq.chat.completions.create({
-          model: resolvedGroqModel,
+          model: modelToUse,
           temperature: 0.6,
           max_tokens: 2048,
           stream: true,
@@ -205,6 +227,7 @@ app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
         });
       } catch (modelErr) {
         if (modelErr?.status === 404 || String(modelErr?.message).includes('model_not_found')) {
+          modelResolvedFromApi = false;
           const fallbackModel = await resolveWorkingModel(groq);
           stream = await groq.chat.completions.create({
             model: fallbackModel,
@@ -223,13 +246,14 @@ app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
       }
 
       for await (const chunk of stream) {
+        if (clientClosed) break;
         const delta = chunk.choices?.[0]?.delta?.content || '';
         if (delta) {
           fullReply += delta;
           res.write(`data: ${JSON.stringify({ token: delta })}\n\n`);
         }
       }
-      if (!fullReply.trim()) {
+      if (!clientClosed && !fullReply.trim()) {
         fullReply = buildFallbackReply(userText, pageContext);
         res.write(`data: ${JSON.stringify({ token: fullReply })}\n\n`);
       }
@@ -237,37 +261,48 @@ app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
       fullReply = buildFallbackReply(userText, pageContext);
       const words = fullReply.split(/(\s+)/);
       for (const word of words) {
+        if (clientClosed) break;
         res.write(`data: ${JSON.stringify({ token: word })}\n\n`);
         await new Promise((r) => setTimeout(r, 14));
       }
     }
 
-    await appendMessages(sessionId, req.user, [
-      { role: 'user', content: userText, pageContext },
-      { role: 'assistant', content: fullReply, pageContext },
-    ]);
+    if (fullReply.trim()) {
+      await appendMessages(safeSessionId, req.user, [
+        { role: 'user', content: userText, pageContext },
+        { role: 'assistant', content: fullReply, pageContext },
+      ]);
+    }
 
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-    res.end();
+    if (!clientClosed) {
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+    }
   } catch (err) {
     console.error('Chatbot stream error:', err);
-    const fallback = buildFallbackReply(userText, pageContext);
-    res.write(`data: ${JSON.stringify({ token: fallback })}\n\n`);
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-    res.end();
+    if (!clientClosed) {
+      const fallback = buildFallbackReply(userText, pageContext);
+      res.write(`data: ${JSON.stringify({ token: fallback })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+    }
   }
 });
 
 app.post('/api/chatbot/message', optionalAuth, async (req, res) => {
   const { sessionId = 'default', message, pageContext = '/' } = req.body || {};
-  if (!message || !String(message).trim()) {
+  const userText = String(message || '').trim();
+  const safeSessionId = String(sessionId || 'default').trim().slice(0, 120) || 'default';
+  if (!userText) {
     return res.status(400).json({ error: 'Message is required' });
   }
-  const userText = String(message).trim();
+  if (userText.length > 8000) {
+    return res.status(400).json({ error: 'Message is too long (max 8000 characters)' });
+  }
   const groq = getGroqClient();
 
   try {
-    const historyResult = await getSessionMessages(sessionId, req.user);
+    const historyResult = await getSessionMessages(safeSessionId, req.user);
     if (!historyResult.allowed) {
       return res.status(403).json({ error: 'Forbidden: Chat session belongs to another student.' });
     }
@@ -290,15 +325,18 @@ app.post('/api/chatbot/message', optionalAuth, async (req, res) => {
       reply = buildFallbackReply(userText, pageContext);
     }
 
-    await appendMessages(sessionId, req.user, [
+    await appendMessages(safeSessionId, req.user, [
       { role: 'user', content: userText, pageContext },
       { role: 'assistant', content: reply, pageContext },
     ]);
 
-    return res.json({ reply, sessionId });
+    return res.json({ reply, sessionId: safeSessionId });
   } catch (err) {
+    if (err?.statusCode === 403) {
+      return res.status(403).json({ error: err.message });
+    }
     console.error('Chatbot message error:', err);
-    return res.json({ reply: buildFallbackReply(userText, pageContext), sessionId });
+    return res.json({ reply: buildFallbackReply(userText, pageContext), sessionId: safeSessionId });
   }
 });
 

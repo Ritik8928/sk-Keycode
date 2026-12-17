@@ -4,6 +4,9 @@
   "private": true,
   "description": "SK KeyCode - Key of Success (SK Classes Full-Stack Educational Platform)",
   "scripts": {
+    "setup": "node setup-all.js",
+    "dev": "node start-all.js --dev",
+    "start": "node start-all.js",
     "dev:frontend": "cd frontend && npm run dev",
     "build:frontend": "cd frontend && npm run build"
   }

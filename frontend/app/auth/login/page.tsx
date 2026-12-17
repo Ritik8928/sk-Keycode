@@ -70,7 +70,7 @@ export default function LoginPage() {
       const target =
         loginMode === 'ADMIN' || data.user.role === 'ADMIN'
           ? '/admin'
-          : redirectTo && redirectTo.startsWith('/')
+          : redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')
           ? redirectTo
           : `/portfolio/${data.user.studentId}`;
       router.refresh();

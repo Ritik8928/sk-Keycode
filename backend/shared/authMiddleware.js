@@ -67,11 +67,10 @@ async function verifyRequestSession(req) {
   const userId = decoded.userId || decoded.id || decoded.sub;
   if (!userId) return null;
 
-  if (decoded.jti) {
-    const session = await Session.findOne({ jti: decoded.jti }).lean();
-    if (!session || session.revokedAt || new Date(session.expiresAt) <= new Date()) {
-      return null;
-    }
+  if (!decoded.jti) return null;
+  const session = await Session.findOne({ jti: decoded.jti }).lean();
+  if (!session || session.revokedAt || new Date(session.expiresAt) <= new Date()) {
+    return null;
   }
 
   const user = await User.findById(userId).lean();

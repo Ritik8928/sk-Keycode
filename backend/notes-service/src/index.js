@@ -3,7 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
 const { Course, Subject, Lesson, Assignment, Submission } = require('../../shared/models');
 const { authenticateToken, requireAdmin, cookieParser } = require('../../shared/authMiddleware');
 const { ensureDefaultCourses } = require('../../shared/studentServiceHelpers');
@@ -201,6 +201,9 @@ app.get('/api/notes/assignments', authenticateToken, async (req, res) => {
 
 app.post('/api/notes/assignments/:id/submit', authenticateToken, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid assignment ID' });
+    }
     const assignment = await Assignment.findById(req.params.id).lean();
     if (!assignment) return res.status(404).json({ error: 'Assignment not found' });
 
@@ -258,6 +261,9 @@ app.post('/api/notes/admin/courses', authenticateToken, requireAdmin, async (req
 
 app.delete('/api/notes/admin/courses/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid course ID' });
+    }
     await Course.deleteOne({ _id: req.params.id });
     return res.json({ deleted: true });
   } catch {
@@ -292,6 +298,9 @@ app.post('/api/notes/admin/subjects', authenticateToken, requireAdmin, async (re
 
 app.delete('/api/notes/admin/subjects/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid subject ID' });
+    }
     const subj = await Subject.findById(req.params.id);
     if (!subj) return res.status(404).json({ error: 'Subject not found' });
     await Promise.all([
@@ -342,6 +351,9 @@ app.post('/api/notes/admin/lessons', authenticateToken, requireAdmin, async (req
 
 app.patch('/api/notes/admin/lessons/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid lesson ID' });
+    }
     const updated = await Lesson.findByIdAndUpdate(
       req.params.id,
       {
@@ -366,6 +378,9 @@ app.patch('/api/notes/admin/lessons/:id', authenticateToken, requireAdmin, async
 
 app.delete('/api/notes/admin/lessons/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid lesson ID' });
+    }
     await Lesson.deleteOne({ _id: req.params.id });
     return res.json({ deleted: true });
   } catch {
@@ -405,6 +420,9 @@ app.post('/api/notes/admin/assignments', authenticateToken, requireAdmin, async 
 
 app.delete('/api/notes/admin/assignments/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid assignment ID' });
+    }
     await Promise.all([
       Submission.deleteMany({ assignmentId: req.params.id }),
       Assignment.deleteOne({ _id: req.params.id }),

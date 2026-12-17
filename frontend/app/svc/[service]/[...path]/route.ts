@@ -55,9 +55,11 @@ async function proxyRequest(
     const upstreamType = upstream.headers.get('content-type');
     const cacheControl = upstream.headers.get('cache-control');
     const location = upstream.headers.get('location');
+    const accelBuffering = upstream.headers.get('x-accel-buffering');
     if (upstreamType) responseHeaders.set('content-type', upstreamType);
     if (cacheControl) responseHeaders.set('cache-control', cacheControl);
     if (location) responseHeaders.set('location', location);
+    if (accelBuffering) responseHeaders.set('x-accel-buffering', accelBuffering);
 
     // Preserve HttpOnly session Set-Cookie headers across the same-origin proxy
     const headersWithGetSetCookie = upstream.headers as Headers & {

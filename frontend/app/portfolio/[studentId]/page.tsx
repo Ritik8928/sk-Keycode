@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import {
   ArrowLeft,
   Award,
-  BadgeCheck,
   Code2,
   Edit3,
   ExternalLink,
@@ -17,8 +16,6 @@ import {
   Lock,
   Plus,
   Save,
-  ShieldCheck,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { SERVICE_URLS, apiFetch } from '@/lib/api';
@@ -32,20 +29,29 @@ import { Skeleton } from '@/components/ui/MotionPrimitives';
 import CertificateCard, { ChallengeCertificateData } from '@/components/CertificateCard/CertificateCard';
 import styles from './page.module.css';
 
-const PORTFOLIO_THEMES = [
-  { name: 'Indigo Pulse', accent1: '#6366f1', accent2: '#8b5cf6' },
-  { name: 'Emerald Ocean', accent1: '#10b981', accent2: '#06b6d4' },
-  { name: 'Amber Flare', accent1: '#f59e0b', accent2: '#f43f5e' },
-  { name: 'Azure Violet', accent1: '#3b82f6', accent2: '#7c3aed' },
-  { name: 'Fuchsia Prism', accent1: '#d946ef', accent2: '#6366f1' },
-];
-
-function getPortfolioTheme(studentId: string) {
-  let hash = 0;
-  for (let i = 0; i < studentId.length; i++) {
-    hash = (hash * 31 + studentId.charCodeAt(i)) >>> 0;
+function safeHttpUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
   }
-  return PORTFOLIO_THEMES[hash % PORTFOLIO_THEMES.length];
+  return null;
+}
+
+function safeImageSrc(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return safeHttpUrl(trimmed);
 }
 
 function getInitials(name: string) {
@@ -444,14 +450,18 @@ export default function PersonalPortfolioPage({
     );
   }
 
-  const theme = getPortfolioTheme(portfolio.studentId || params.studentId);
   const initials = getInitials(portfolio.name || 'Student');
   const notesPct = Math.min(100, Math.round((stats.totalNotesRead / 397) * 100));
   const solvedPct = Math.min(100, Math.round((stats.totalSolved / 100) * 100));
   const themeStyle = {
-    '--p-accent-1': theme.accent1,
-    '--p-accent-2': theme.accent2,
+    '--p-accent-1': '#1e3a5f',
+    '--p-accent-2': '#334155',
   } as CSSProperties;
+
+  const safeProfilePhoto = safeImageSrc(portfolio.profilePhoto);
+  const safeGithubUrl = safeHttpUrl(portfolio.contactInfo?.githubUrl || portfolio.githubUrl);
+  const safeLinkedinUrl = safeHttpUrl(portfolio.contactInfo?.linkedinUrl || portfolio.linkedinUrl);
+  const safeWebsiteUrl = safeHttpUrl(portfolio.contactInfo?.websiteUrl || portfolio.websiteUrl);
 
   return (
     <div className={styles.wrapper} style={themeStyle}>
@@ -460,12 +470,11 @@ export default function PersonalPortfolioPage({
       </Link>
 
       <div className={styles.heroCard}>
-        <div className={styles.heroTopAccent} />
         <div style={{ flex: '1 1 420px' }}>
           <div className={styles.heroIdentityRow}>
-            {portfolio.profilePhoto ? (
+            {safeProfilePhoto ? (
               <img
-                src={portfolio.profilePhoto}
+                src={safeProfilePhoto}
                 alt={`${portfolio.name} profile photo`}
                 className={styles.avatarCircle}
                 style={{ objectFit: 'cover' }}
@@ -476,12 +485,8 @@ export default function PersonalPortfolioPage({
               </div>
             )}
             <div>
-              <div className={styles.verifiedTag}>
-                <BadgeCheck size={15} /> Verified SK Classes Scholar &bull; {portfolio.name}
-              </div>
               <h1 className={styles.name}>{portfolio.name}</h1>
               <div className={styles.headline}>
-                <Sparkles size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
                 {portfolio.headline || `${portfolio.course || 'Coding'} Scholar @ SK Classes`}
               </div>
             </div>
@@ -490,37 +495,10 @@ export default function PersonalPortfolioPage({
             {portfolio.portfolioDescription || portfolio.bio || 'Official SK Classes Student Record & Portfolio.'}
           </p>
 
-          <div
-            style={{
-              marginTop: 14,
-              padding: '10px 14px',
-              borderRadius: 10,
-              background: 'rgba(99, 102, 241, 0.08)',
-              border: '1px solid var(--border)',
-              fontSize: '0.82rem',
-              color: 'var(--text-secondary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
-          >
-            {isAdmin ? (
-              <>
-                <ShieldCheck size={15} color="#f59e0b" />
-                <span>Admin Mode: You can view and manage all student admission &amp; portfolio records.</span>
-              </>
-            ) : (
-              <>
-                <Lock size={15} color="#10b981" />
-                <span>Private Student Portfolio: Only you ({portfolio.studentId}) and SK Admin can view this page.</span>
-              </>
-            )}
-          </div>
-
           <div className={styles.socials}>
-            {(portfolio.contactInfo?.githubUrl || portfolio.githubUrl) && (
+            {safeGithubUrl && (
               <a
-                href={portfolio.contactInfo?.githubUrl || portfolio.githubUrl || '#'}
+                href={safeGithubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={styles.socialBtn}
@@ -528,9 +506,9 @@ export default function PersonalPortfolioPage({
                 <Github size={15} /> GitHub
               </a>
             )}
-            {(portfolio.contactInfo?.linkedinUrl || portfolio.linkedinUrl) && (
+            {safeLinkedinUrl && (
               <a
-                href={portfolio.contactInfo?.linkedinUrl || portfolio.linkedinUrl || '#'}
+                href={safeLinkedinUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={styles.socialBtn}
@@ -538,9 +516,9 @@ export default function PersonalPortfolioPage({
                 <Linkedin size={15} /> LinkedIn
               </a>
             )}
-            {(portfolio.contactInfo?.websiteUrl || portfolio.websiteUrl) && (
+            {safeWebsiteUrl && (
               <a
-                href={portfolio.contactInfo?.websiteUrl || portfolio.websiteUrl || '#'}
+                href={safeWebsiteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={styles.socialBtn}
@@ -1026,9 +1004,9 @@ export default function PersonalPortfolioPage({
                   {proj.techStack}
                 </div>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  {proj.repoUrl && (
+                  {safeHttpUrl(proj.repoUrl) && (
                     <a
-                      href={proj.repoUrl}
+                      href={safeHttpUrl(proj.repoUrl)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--accent)' }}
@@ -1036,9 +1014,9 @@ export default function PersonalPortfolioPage({
                       Repository <ExternalLink size={13} />
                     </a>
                   )}
-                  {proj.liveUrl && (
+                  {safeHttpUrl(proj.liveUrl) && (
                     <a
-                      href={proj.liveUrl}
+                      href={safeHttpUrl(proj.liveUrl)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--primary)' }}

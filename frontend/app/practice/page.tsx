@@ -64,8 +64,9 @@ export default function PracticePage() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Problem | null>(null);
   const [language, setLanguage] = useState<'javascript' | 'python' | 'cpp'>('javascript');
-  // Blank editor per challenge & language — never pre-fills solution code
+  // Keep one draft per challenge so changing programming language never deletes the code.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [draftsLoaded, setDraftsLoaded] = useState(false);
   const [evalResult, setEvalResult] = useState<EvalResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [solvedSlugs, setSolvedSlugs] = useState<string[]>([]);
@@ -107,7 +108,31 @@ export default function PracticePage() {
     loadProgress();
   }, [loadProgress]);
 
-  const draftKey = selected ? `${selected.slug}:${language}` : '';
+  useEffect(() => {
+    if (!user) {
+      setDraftsLoaded(true);
+      return;
+    }
+    try {
+      const stored = localStorage.getItem(`sk-challenge-drafts:${user.id}`);
+      setDrafts(stored ? JSON.parse(stored) : {});
+    } catch {
+      setDrafts({});
+    } finally {
+      setDraftsLoaded(true);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!draftsLoaded || !user) return;
+    try {
+      localStorage.setItem(`sk-challenge-drafts:${user.id}`, JSON.stringify(drafts));
+    } catch {
+      // Keep the in-memory draft if browser storage is unavailable.
+    }
+  }, [drafts, draftsLoaded, user]);
+
+  const draftKey = selected ? selected.slug : '';
   const code = draftKey ? drafts[draftKey] || '' : '';
 
   function updateCode(value: string) {
@@ -375,8 +400,8 @@ export default function PracticePage() {
                   onChange={(e) => changeLang(e.target.value as 'javascript' | 'python' | 'cpp')}
                 >
                   <option value="javascript">JavaScript (Live Test Runner)</option>
-                  <option value="python">Python (Syntax &amp; Logic Check)</option>
-                  <option value="cpp">C++ (Syntax &amp; Logic Check)</option>
+                  <option value="python">Python 3 (Live Test Runner)</option>
+                  <option value="cpp">C++ (Requires Server g++)</option>
                 </select>
 
                 <div style={{ display: 'flex', gap: 8 }}>

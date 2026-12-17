@@ -33,7 +33,7 @@ const INDIAN_STATES = [
   'Ladakh',
   'Lakshadweep',
   'Madhya Pradesh',
-  '',
+  'Maharashtra',
   'Manipur',
   'Meghalaya',
   'Mizoram',
@@ -187,7 +187,8 @@ export default function AdmissionPage() {
 
       resetForm();
       toast.success(`Application ${data.applicationId} submitted!`);
-      router.push(`/admission/success?appId=${encodeURIComponent(data.applicationId)}`);
+      const tokenQ = data.receiptToken ? `&token=${encodeURIComponent(data.receiptToken)}` : '';
+      router.push(`/admission/success?appId=${encodeURIComponent(data.applicationId)}${tokenQ}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to submit application');
     } finally {

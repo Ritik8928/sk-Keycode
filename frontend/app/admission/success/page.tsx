@@ -19,6 +19,7 @@ import styles from './page.module.css';
 function SuccessContent() {
   const params = useSearchParams();
   const appIdParam = params.get('appId');
+  const receiptToken = params.get('token');
   const lastSubmitted = useAdmissionStore((s) => s.lastSubmitted);
 
   const [record, setRecord] = useState<AdmissionPDFData | null>(null);
@@ -38,7 +39,10 @@ function SuccessContent() {
     async function loadApplication() {
       if (appIdParam) {
         try {
-          const res = await fetch(`${SERVICE_URLS.admission}/api/admission/${encodeURIComponent(appIdParam)}`);
+          const tokenQ = receiptToken ? `?token=${encodeURIComponent(receiptToken)}` : '';
+          const res = await fetch(`${SERVICE_URLS.admission}/api/admission/${encodeURIComponent(appIdParam)}${tokenQ}`, {
+            credentials: 'include',
+          });
           if (res.ok) {
             const data = await res.json();
             if (active && data.application) {
@@ -51,7 +55,7 @@ function SuccessContent() {
           // Fall back to Zustand persisted submission below
         }
       }
-      if (active && lastSubmitted) {
+      if (active && lastSubmitted && (!appIdParam || lastSubmitted.applicationId === appIdParam)) {
         setRecord(lastSubmitted);
       }
       if (active) setLoading(false);
@@ -60,7 +64,7 @@ function SuccessContent() {
     return () => {
       active = false;
     };
-  }, [appIdParam, lastSubmitted]);
+  }, [appIdParam, receiptToken, lastSubmitted]);
 
   async function handleDownload() {
     if (!record) return;

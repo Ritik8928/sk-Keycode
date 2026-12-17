@@ -40,6 +40,17 @@ export default function ChatWidget() {
 
   const storageKey = user?.studentId ? `sk_chat_session_${user.studentId}` : 'sk_chat_session_guest';
 
+  const createFreshSessionId = () => {
+    const fresh = user?.studentId
+      ? `sk-${user.studentId.toLowerCase()}-${Date.now().toString(36)}`
+      : `sk-guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(storageKey, fresh);
+    }
+    setSessionId(fresh);
+    return fresh;
+  };
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       let sid = localStorage.getItem(storageKey);
@@ -54,15 +65,23 @@ export default function ChatWidget() {
   }, [storageKey, user?.studentId]);
 
   useEffect(() => {
-    if (!sessionId || sessionId === 'widget-session' || streaming || pathname === '/chatbot') return;
+    if (!sessionId || sessionId === 'widget-session' || pathname === '/chatbot') return;
+    let active = true;
     const token = typeof window !== 'undefined' ? localStorage.getItem('sk_token') : null;
     fetch(`${SERVICE_URLS.chatbot}/api/chatbot/history/${encodeURIComponent(sessionId)}`, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (r.status === 403 && active) {
+          createFreshSessionId();
+          setMessages([WELCOME_MESSAGE]);
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((d) => {
-        if (!d || !Array.isArray(d.messages)) return;
+        if (!active || !d || !Array.isArray(d.messages)) return;
         if (d.messages.length > 0) {
           setMessages(
             d.messages
@@ -74,7 +93,11 @@ export default function ChatWidget() {
         }
       })
       .catch(() => {});
-  }, [sessionId, open, pathname, streaming]);
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, pathname]);
 
   useEffect(() => {
     if (!open || !shouldScrollRef.current || !messagesRef.current) return;
@@ -95,22 +118,30 @@ export default function ChatWidget() {
 
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('sk_token') : null;
-      const res = await fetch(`${SERVICE_URLS.chatbot}/api/chatbot/stream`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          sessionId,
-          message: content,
-          pageContext: pathname || '/',
-        }),
-      });
+      const sendToSession = (sid: string) =>
+        fetch(`${SERVICE_URLS.chatbot}/api/chatbot/stream`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            sessionId: sid,
+            message: content,
+            pageContext: pathname || '/',
+          }),
+        });
+
+      let res = await sendToSession(sessionId);
+      if (res.status === 403) {
+        const freshSid = createFreshSessionId();
+        res = await sendToSession(freshSid);
+      }
 
       if (!res.ok || !res.body) {
-        throw new Error('Stream unavailable');
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Service unavailable (${res.status})`);
       }
 
       const reader = res.body.getReader();
@@ -121,12 +152,18 @@ export default function ChatWidget() {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
+        const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
 
-        for (const line of lines) {
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
           if (!line.startsWith('data: ')) continue;
-          const payload = JSON.parse(line.slice(6));
+          let payload: { token?: string; done?: boolean } = {};
+          try {
+            payload = JSON.parse(line.slice(6));
+          } catch {
+            continue;
+          }
           if (payload.token) {
             setMessages((prev) => {
               const updated = [...prev];
@@ -139,13 +176,15 @@ export default function ChatWidget() {
           }
         }
       }
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : '';
       setMessages((prev) => {
         const updated = [...prev];
         updated[updated.length - 1] = {
           role: 'assistant',
-          content:
-            'SK AI Mentor is currently offline (start `chatbot-service` on port 4007). Meanwhile, you can explore **Notes**, **Code Editor**, or **New Admission**!',
+          content: errMsg.includes('Could not reach chatbot-service') || !errMsg
+            ? 'SK AI Mentor is currently offline (start `chatbot-service` on port 4007). Meanwhile, you can explore **Notes**, **Code Editor**, or **New Admission**!'
+            : `SK AI Mentor could not reply: ${errMsg}`,
         };
         return updated;
       });

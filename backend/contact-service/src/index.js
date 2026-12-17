@@ -4,7 +4,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const { z } = require('zod');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
 const { ContactMessage } = require('../../shared/models');
 const { authenticateToken, optionalAuth, requireAdmin, cookieParser } = require('../../shared/authMiddleware');
 const { sendBrevoEmail, escapeHtml } = require('../../shared/brevoMailer');
@@ -33,11 +33,33 @@ const contactSchema = z.object({
   message: z.string().min(10, 'Message must be at least 10 characters'),
 });
 
+const contactBuckets = new Map();
+function contactRateLimit(req, res, next) {
+  const now = Date.now();
+  if (contactBuckets.size > 3000) {
+    for (const [k, v] of contactBuckets.entries()) {
+      if (v.resetAt <= now) contactBuckets.delete(k);
+    }
+  }
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+  const key = `contact:${ip}`;
+  let bucket = contactBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + 15 * 60 * 1000 };
+    contactBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  if (bucket.count > 15) {
+    return res.status(429).json({ error: 'Too many messages submitted. Please wait 15 minutes and try again.' });
+  }
+  return next();
+}
+
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'contact-service', port: PORT, database: getConnectionStatus() });
 });
 
-app.post('/api/contact', optionalAuth, async (req, res) => {
+app.post('/api/contact', contactRateLimit, optionalAuth, async (req, res) => {
   try {
     const parsed = contactSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -100,6 +122,9 @@ app.get('/api/contact/admin/list', authenticateToken, requireAdmin, async (_req,
 
 app.patch('/api/contact/admin/:id/status', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid contact ticket ID' });
+    }
     const { status } = req.body;
     if (!['NEW', 'RESOLVED'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });

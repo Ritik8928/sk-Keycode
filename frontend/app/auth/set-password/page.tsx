@@ -39,7 +39,7 @@ export default function SetPasswordPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const n = params.get('next');
-    if (n && n.startsWith('/')) {
+    if (n && n.startsWith('/') && !n.startsWith('//')) {
       setNextPath(n);
     }
 

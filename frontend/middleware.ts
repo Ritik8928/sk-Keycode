@@ -25,23 +25,23 @@ async function verifySessionCookie(token: string): Promise<boolean> {
     if (payload.exp && Date.now() >= payload.exp * 1000) return false;
 
     const secret = process.env.SESSION_SECRET || process.env.JWT_SECRET;
-    if (secret && typeof crypto !== 'undefined' && crypto.subtle) {
-      const key = await crypto.subtle.importKey(
-        'raw',
-        new TextEncoder().encode(secret),
-        { name: 'HMAC', hash: 'SHA-256' },
-        false,
-        ['verify']
-      );
-      const valid = await crypto.subtle.verify(
-        'HMAC',
-        key,
-        base64UrlDecode(sigB64),
-        new TextEncoder().encode(`${headerB64}.${payloadB64}`)
-      );
-      return valid;
+    if (!secret || typeof crypto === 'undefined' || !crypto.subtle) {
+      return false;
     }
-    return true;
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+    const valid = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      base64UrlDecode(sigB64),
+      new TextEncoder().encode(`${headerB64}.${payloadB64}`)
+    );
+    return valid;
   } catch {
     return false;
   }

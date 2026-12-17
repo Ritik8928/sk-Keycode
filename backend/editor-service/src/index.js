@@ -2,7 +2,6 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
-const vm = require('vm');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -12,7 +11,7 @@ const initSqlJs = require('sql.js');
 const JSCPP = require('JSCPP');
 const Sk = require('skulpt');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
 const { CodeSnippet } = require('../../shared/models');
 const { authenticateToken, cookieParser } = require('../../shared/authMiddleware');
 
@@ -56,60 +55,102 @@ function getSqlJs() {
 }
 
 function executeJavaScript(code, stdin) {
-  const start = Date.now();
-  const logs = [];
-  const errors = [];
-  const inputLines = (stdin || '').split(/\r?\n/);
-  let inputIdx = 0;
-
-  const sandbox = {
-    console: {
-      log: (...args) => logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
-      info: (...args) => logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
-      error: (...args) => errors.push(args.map((a) => String(a)).join(' ')),
-      warn: (...args) => logs.push(args.map((a) => String(a)).join(' ')),
-      table: (data) => logs.push(JSON.stringify(data, null, 2)),
-    },
-    readline: () => (inputIdx < inputLines.length ? inputLines[inputIdx++] : ''),
-    prompt: () => (inputIdx < inputLines.length ? inputLines[inputIdx++] : ''),
-    JSON,
-    Math,
-    Date,
-    Array,
-    Object,
-    String,
-    Number,
-    Boolean,
-    Map,
-    Set,
-    RegExp,
-    parseInt,
-    parseFloat,
-    isNaN,
-  };
-
-  try {
-    vm.createContext(sandbox);
-    const result = vm.runInContext(code, sandbox, { timeout: 2500 });
-    if (logs.length === 0 && result !== undefined) {
-      logs.push(typeof result === 'object' ? JSON.stringify(result, null, 2) : String(result));
-    }
-    return {
-      stdout: logs.join('\n') || '(Program exited with no output)',
-      stderr: errors.join('\n'),
-      exitCode: 0,
-      executionTimeMs: Date.now() - start,
-      runtime: 'Node.js VM Sandbox',
-    };
-  } catch (err) {
-    return {
-      stdout: logs.join('\n'),
-      stderr: err.message || String(err),
-      exitCode: 1,
-      executionTimeMs: Date.now() - start,
-      runtime: 'Node.js VM Sandbox',
-    };
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const payload = JSON.stringify({ code, stdin: stdin || '' });
+    const runner = `
+const vm = require('vm');
+const { code, stdin } = ${payload};
+const logs = [];
+const errors = [];
+const inputLines = (stdin || '').split(/\\r?\\n/);
+let inputIdx = 0;
+const sandbox = {
+  console: {
+    log: (...args) => logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
+    info: (...args) => logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
+    error: (...args) => errors.push(args.map((a) => String(a)).join(' ')),
+    warn: (...args) => logs.push(args.map((a) => String(a)).join(' ')),
+    table: (data) => logs.push(JSON.stringify(data, null, 2)),
+  },
+  readline: () => (inputIdx < inputLines.length ? inputLines[inputIdx++] : ''),
+  prompt: () => (inputIdx < inputLines.length ? inputLines[inputIdx++] : ''),
+  JSON, Math, Date, Array, Object, String, Number, Boolean, Map, Set, RegExp, parseInt, parseFloat, isNaN,
+};
+try {
+  vm.createContext(sandbox);
+  const result = vm.runInContext(code, sandbox, { timeout: 2500 });
+  if (logs.length === 0 && result !== undefined) {
+    logs.push(typeof result === 'object' ? JSON.stringify(result, null, 2) : String(result));
   }
+  process.stdout.write(JSON.stringify({ stdout: logs.join('\\n') || '(Program exited with no output)', stderr: errors.join('\\n'), exitCode: 0 }));
+} catch (err) {
+  process.stdout.write(JSON.stringify({ stdout: logs.join('\\n'), stderr: err && err.message ? err.message : String(err), exitCode: 1 }));
+}
+`;
+    let stdout = '';
+    let stderr = '';
+    let finished = false;
+    const proc = spawn(process.execPath, ['-e', runner], {
+      env: {},
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const timer = setTimeout(() => {
+      if (!finished) {
+        finished = true;
+        proc.kill('SIGKILL');
+        resolve({
+          stdout: '',
+          stderr: 'Execution timed out (limit: 3s)',
+          exitCode: 124,
+          executionTimeMs: Date.now() - start,
+          runtime: 'Node.js Isolated Sandbox',
+        });
+      }
+    }, 3000);
+    proc.stdout.on('data', (d) => {
+      if (stdout.length < 65536) stdout += d.toString();
+    });
+    proc.stderr.on('data', (d) => {
+      if (stderr.length < 16384) stderr += d.toString();
+    });
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      if (!finished) {
+        finished = true;
+        resolve({
+          stdout: '',
+          stderr: err.message,
+          exitCode: 1,
+          executionTimeMs: Date.now() - start,
+          runtime: 'Node.js Isolated Sandbox',
+        });
+      }
+    });
+    proc.on('close', () => {
+      clearTimeout(timer);
+      if (finished) return;
+      finished = true;
+      try {
+        const parsed = JSON.parse(stdout);
+        resolve({
+          stdout: parsed.stdout,
+          stderr: parsed.stderr,
+          exitCode: parsed.exitCode,
+          executionTimeMs: Date.now() - start,
+          runtime: 'Node.js Isolated Sandbox',
+        });
+      } catch {
+        resolve({
+          stdout,
+          stderr: stderr || 'Execution failed',
+          exitCode: 1,
+          executionTimeMs: Date.now() - start,
+          runtime: 'Node.js Isolated Sandbox',
+        });
+      }
+    });
+  });
 }
 
 async function executePythonSkulpt(code, stdin) {
@@ -222,8 +263,8 @@ async function executeSql(code) {
         status TEXT
       );
       INSERT INTO admissions VALUES
-        (1, 'SKC-2026-00001', 'Riya Verma', 'Full Stack', 'Evening', 'Pune', '', 'IN_PROCESS'),
-        (2, 'SKC-2026-00002', 'Aarav Sharma', 'DSA', 'Morning', 'Mumbai', '', 'APPROVED'),
+        (1, 'SKC-2026-00001', 'Riya Verma', 'Full Stack', 'Evening', 'Pune', 'Maharashtra', 'IN_PROCESS'),
+        (2, 'SKC-2026-00002', 'Aarav Sharma', 'DSA', 'Morning', 'Mumbai', 'Maharashtra', 'APPROVED'),
         (3, 'SKC-2026-00003', 'Kabir Mehta', 'Python', 'Weekend', 'Delhi', 'Delhi', 'IN_PROCESS'),
         (4, 'SKC-2026-00004', 'Ananya Patel', 'Java', 'Evening', 'Ahmedabad', 'Gujarat', 'APPROVED');
 
@@ -369,7 +410,7 @@ app.post('/api/editor/run', authenticateToken, async (req, res) => {
     }
     const { language, code, stdin } = parsed.data;
 
-    if (language === 'javascript') return res.json(executeJavaScript(code, stdin));
+    if (language === 'javascript') return res.json(await executeJavaScript(code, stdin));
     if (language === 'sql') return res.json(await executeSql(code));
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-exec-'));
@@ -497,6 +538,9 @@ app.post('/api/editor/snippets', authenticateToken, async (req, res) => {
 
 app.delete('/api/editor/snippets/:id', authenticateToken, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid snippet ID' });
+    }
     const existing = await CodeSnippet.findById(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Snippet not found' });
     if (existing.userId.toString() !== req.user.userId && req.user.role !== 'ADMIN') {

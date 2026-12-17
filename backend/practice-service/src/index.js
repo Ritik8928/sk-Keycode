@@ -2,10 +2,10 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
-const vm = require('vm');
+const { spawn } = require('child_process');
 const { z } = require('zod');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
 const { Assignment, Submission, User } = require('../../shared/models');
 const { authenticateToken, isOwnerOrAdmin, cookieParser } = require('../../shared/authMiddleware');
 
@@ -29,26 +29,171 @@ function deepEqual(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function evaluateJavaScript(code, functionName, testCases) {
+let SkMod = null;
+function getSkulpt() {
+  if (!SkMod) {
+    try {
+      SkMod = require('skulpt');
+    } catch {
+      SkMod = require('../../editor-service/node_modules/skulpt');
+    }
+  }
+  return SkMod;
+}
+
+function toPythonLiteral(val) {
+  if (val === null || val === undefined) return 'None';
+  if (typeof val === 'boolean') return val ? 'True' : 'False';
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'None';
+  if (typeof val === 'string') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map(toPythonLiteral).join(', ')}]`;
+  return `{${Object.entries(val)
+    .map(([k, v]) => `${JSON.stringify(k)}: ${toPythonLiteral(v)}`)
+    .join(', ')}}`;
+}
+
+function runIsolatedNodeScript(script, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const proc = spawn(process.execPath, ['-e', script], {
+      env: {},
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        proc.kill('SIGKILL');
+        resolve({ ok: false, stdout, stderr: 'Execution timed out (limit: 2.5s)' });
+      }
+    }, timeoutMs);
+    proc.stdout.on('data', (d) => {
+      if (stdout.length < 65536) stdout += d.toString();
+    });
+    proc.stderr.on('data', (d) => {
+      if (stderr.length < 16384) stderr += d.toString();
+    });
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        resolve({ ok: false, stdout, stderr: err.message });
+      }
+    });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        resolve({ ok: code === 0, stdout: stdout.trim(), stderr: stderr.trim() });
+      }
+    });
+  });
+}
+
+async function evaluateJavaScript(code, functionName, testCases) {
   const start = Date.now();
+  const payload = JSON.stringify({ code, functionName, testCases });
+  const runner = `
+const vm = require('vm');
+const data = ${payload};
+const results = [];
+let passedCount = 0;
+for (let i = 0; i < data.testCases.length; i++) {
+  const tc = data.testCases[i];
+  try {
+    const sandbox = { result: null, args: JSON.parse(JSON.stringify(tc.args)) };
+    vm.createContext(sandbox);
+    const fn = data.functionName;
+    const script = data.code + "\\nconst __skFn = typeof " + fn + " === 'function' ? " + fn + " : (typeof solve === 'function' ? solve : null);\\nif (!__skFn) { throw new Error('Define function ' + fn + '(...) in your code'); }\\nresult = __skFn(...args);";
+    vm.runInContext(script, sandbox, { timeout: 2000 });
+    const passed = JSON.stringify(sandbox.result) === JSON.stringify(tc.expected);
+    if (passed) passedCount++;
+    results.push({
+      caseIndex: i + 1,
+      passed,
+      input: JSON.stringify(tc.args),
+      expected: JSON.stringify(tc.expected),
+      actual: JSON.stringify(sandbox.result),
+    });
+  } catch (err) {
+    results.push({
+      caseIndex: i + 1,
+      passed: false,
+      input: JSON.stringify(tc.args),
+      expected: JSON.stringify(tc.expected),
+      actual: 'Error: ' + (err && err.message ? err.message : String(err)),
+    });
+  }
+}
+process.stdout.write(JSON.stringify({ passedCount, totalCount: data.testCases.length, results }));
+`;
+
+  const execRes = await runIsolatedNodeScript(runner, 5000);
+  if (execRes.ok && execRes.stdout) {
+    try {
+      const parsed = JSON.parse(execRes.stdout);
+      return {
+        passedCount: parsed.passedCount,
+        totalCount: parsed.totalCount,
+        status: parsed.passedCount === parsed.totalCount ? 'ACCEPTED' : 'WRONG_ANSWER',
+        runtimeMs: Date.now() - start,
+        results: parsed.results,
+      };
+    } catch {
+      // fall through to error formatting
+    }
+  }
+  return {
+    passedCount: 0,
+    totalCount: testCases.length,
+    status: 'WRONG_ANSWER',
+    runtimeMs: Date.now() - start,
+    results: testCases.map((tc, idx) => ({
+      caseIndex: idx + 1,
+      passed: false,
+      input: JSON.stringify(tc.args),
+      expected: JSON.stringify(tc.expected),
+      actual: `Error: ${execRes.stderr || 'JavaScript execution failed'}`,
+    })),
+  };
+}
+
+async function evaluatePython(code, functionName, testCases) {
+  const start = Date.now();
+  const Sk = getSkulpt();
   const results = [];
   let passedCount = 0;
 
   for (let i = 0; i < testCases.length; i++) {
     const tc = testCases[i];
     try {
-      const sandbox = { result: null, args: JSON.parse(JSON.stringify(tc.args)) };
-      vm.createContext(sandbox);
-      const script = `${code}\nconst __skFn = typeof ${functionName} === 'function' ? ${functionName} : (typeof solve === 'function' ? solve : null);\nif (!__skFn) { throw new Error('Define function ${functionName}(...) in your code'); }\nresult = __skFn(...args);`;
-      vm.runInContext(script, sandbox, { timeout: 2000 });
-      const passed = deepEqual(sandbox.result, tc.expected);
+      const argsLit = toPythonLiteral(tc.args);
+      const harness = `${code}\n__sk_fn = globals().get(${JSON.stringify(functionName)}) or globals().get("solve")\nif __sk_fn is None:\n  raise NameError("Define function ${functionName}(...) in your code")\n__sk_res = __sk_fn(*${argsLit})\n`;
+      Sk.configure({
+        output: () => {},
+        read: (x) => {
+          if (!Sk.builtinFiles || !Sk.builtinFiles.files || Sk.builtinFiles.files[x] === undefined) {
+            throw new Error(`Module not found: '${x}'`);
+          }
+          return Sk.builtinFiles.files[x];
+        },
+        __future__: Sk.python3,
+        execLimit: 2500,
+      });
+      const mod = await Sk.misceval.asyncToPromise(() =>
+        Sk.importMainWithBody('<stdin>', false, harness, true)
+      );
+      const pyVal = mod?.$d?.__sk_res;
+      const actualVal = pyVal !== undefined ? Sk.ffi.remapToJs(pyVal) : null;
+      const passed = deepEqual(actualVal, tc.expected);
       if (passed) passedCount++;
       results.push({
         caseIndex: i + 1,
         passed,
         input: JSON.stringify(tc.args),
         expected: JSON.stringify(tc.expected),
-        actual: JSON.stringify(sandbox.result),
+        actual: JSON.stringify(actualVal),
       });
     } catch (err) {
       results.push({
@@ -56,7 +201,7 @@ function evaluateJavaScript(code, functionName, testCases) {
         passed: false,
         input: JSON.stringify(tc.args),
         expected: JSON.stringify(tc.expected),
-        actual: `Error: ${err.message}`,
+        actual: `Error: ${err ? err.toString() : 'Python execution failed'}`,
       });
     }
   }
@@ -151,32 +296,13 @@ app.post('/api/practice/submit', authenticateToken, async (req, res) => {
     let evalResult;
 
     if (language === 'javascript') {
-      evalResult = evaluateJavaScript(code, problem.functionName || 'solve', testCases);
+      evalResult = await evaluateJavaScript(code, problem.functionName || 'solve', testCases);
+    } else if (language === 'python') {
+      evalResult = await evaluatePython(code, problem.functionName || 'solve', testCases);
     } else {
-      const fnName = problem.functionName || 'solve';
-      const hasFn =
-        language === 'python'
-          ? new RegExp(`def\\s+(${fnName}|solve)\\s*\\(`).test(code)
-          : new RegExp(`(${fnName}|solve)\\s*\\(`).test(code);
-      const hasReturn = /\breturn\b/.test(code);
-      const ok = hasFn && hasReturn && code.trim().length > 20;
-      evalResult = {
-        passedCount: ok ? testCases.length : 0,
-        totalCount: testCases.length,
-        status: ok ? 'ACCEPTED' : 'WRONG_ANSWER',
-        runtimeMs: 18,
-        results: testCases.map((tc, idx) => ({
-          caseIndex: idx + 1,
-          passed: ok,
-          input: JSON.stringify(tc.args),
-          expected: JSON.stringify(tc.expected),
-          actual: ok
-            ? JSON.stringify(tc.expected)
-            : !hasFn
-            ? `Define ${fnName}(...) in ${language}`
-            : 'Missing return statement',
-        })),
-      };
+      return res.status(400).json({
+        error: 'Live C++ challenge grading requires a C++ compiler on the server. Please submit in JavaScript or Python for live test execution.',
+      });
     }
 
     const submission = await Submission.create({
@@ -208,6 +334,8 @@ app.get('/api/practice/submissions/:userId', authenticateToken, async (req, res)
     if (targetUserId.includes('-')) {
       const u = await User.findOne({ studentId: targetUserId.toUpperCase() }, { _id: 1 }).lean();
       targetUserId = u ? u._id.toString() : '';
+    } else if (!mongoose.isValidObjectId(targetUserId)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
     }
 
     if (!targetUserId || !isOwnerOrAdmin(req.user, targetUserId)) {

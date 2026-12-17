@@ -6,7 +6,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const { z } = require('zod');
 
-const { connectDB, getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
+const { connectDB, getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
 const {
   User,
   StudentProfile,
@@ -117,6 +117,31 @@ function validateStrongAdminPassword(pw) {
     return 'Password must contain uppercase, lowercase, and numeric characters.';
   }
   return null;
+}
+
+function resolveSafeFrontendOrigin(candidateOrigin, req) {
+  const defaultOrigin = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const allowed = new Set(
+    [
+      defaultOrigin,
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : []),
+    ]
+      .map((s) => String(s || '').trim().replace(/\/$/, ''))
+      .filter(Boolean)
+  );
+  const raw = String(candidateOrigin || req?.headers?.origin || '').trim().replace(/\/$/, '');
+  if (raw && allowed.has(raw)) return raw;
+  return defaultOrigin;
+}
+
+function normalizePhone(rawPhone) {
+  if (!rawPhone) return null;
+  const digits = String(rawPhone).replace(/\D/g, '');
+  if (!digits) return null;
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  return digits;
 }
 
 function getAdminConfig() {
@@ -299,7 +324,7 @@ async function seedDefaultAccountsIfEmpty() {
     whatsapp: '9876543210',
     address: '101 Vidya Bhavan Road, Shivajinagar',
     city: 'Pune',
-    state: '',
+    state: 'Maharashtra',
     pincode: '411005',
     course: 'Full Stack',
     batchTiming: 'Evening',
@@ -331,7 +356,7 @@ async function seedDefaultAccountsIfEmpty() {
     whatsapp: '9822334455',
     address: '42 MG Road, Bandra West',
     city: 'Mumbai',
-    state: '',
+    state: 'Maharashtra',
     pincode: '400050',
     course: 'Python & Machine Learning',
     batchTiming: 'Morning',
@@ -356,21 +381,34 @@ app.get('/health', (_req, res) => {
 
 async function createRegisteredStudentAccount(d, req, res) {
   const normalizedEmail = d.email.toLowerCase().trim();
+  const normalizedPhone = normalizePhone(d.phone);
+  const normalizedWhatsapp = normalizePhone(d.whatsapp) || normalizedPhone;
   const passwordHash = await bcrypt.hash(d.password, 12);
   const chosenCourse = d.course || 'Full Stack';
-  const studentId = await generateNextStudentId('STUDENT');
 
-  const userDoc = await User.create({
-    studentId,
-    name: d.name.trim(),
-    email: normalizedEmail,
-    passwordHash,
-    authProvider: 'local',
-    hasPassword: true,
-    role: 'STUDENT',
-    status: 'ACTIVE',
-    lastLoginAt: new Date(),
-  });
+  let userDoc = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const studentId = await generateNextStudentId('STUDENT');
+    try {
+      userDoc = await User.create({
+        studentId,
+        name: d.name.trim(),
+        email: normalizedEmail,
+        passwordHash,
+        authProvider: 'local',
+        hasPassword: true,
+        role: 'STUDENT',
+        status: 'ACTIVE',
+        lastLoginAt: new Date(),
+      });
+      break;
+    } catch (err) {
+      if (err?.code === 11000 && err?.keyPattern?.studentId && attempt < 4) {
+        continue;
+      }
+      throw err;
+    }
+  }
 
   await ensureCompanionDocs(userDoc, {
     applicationId: d.applicationId || null,
@@ -378,8 +416,8 @@ async function createRegisteredStudentAccount(d, req, res) {
     motherName: d.motherName || null,
     dob: d.dob || null,
     gender: d.gender || null,
-    phone: d.phone || null,
-    whatsapp: d.whatsapp || d.phone || null,
+    phone: normalizedPhone,
+    whatsapp: normalizedWhatsapp,
     address: d.address || null,
     city: d.city || null,
     state: d.state || null,
@@ -396,6 +434,25 @@ async function createRegisteredStudentAccount(d, req, res) {
   return { token, user: fullUser };
 }
 
+async function checkRegistrationDuplicates(d) {
+  const normalizedEmail = d.email.toLowerCase().trim();
+  const existingEmail = await User.findOne({ email: normalizedEmail }).lean();
+  if (existingEmail) {
+    return { status: 409, error: 'An account with this email already exists' };
+  }
+  const normalizedPhone = normalizePhone(d.phone);
+  if (d.phone && (!normalizedPhone || normalizedPhone.length < 10 || normalizedPhone.length > 15)) {
+    return { status: 400, error: 'Please enter a valid 10-digit mobile number' };
+  }
+  if (normalizedPhone) {
+    const existingPhone = await StudentProfile.exists({ phone: normalizedPhone });
+    if (existingPhone) {
+      return { status: 409, error: 'An account with this mobile number already exists' };
+    }
+  }
+  return null;
+}
+
 app.post('/api/auth/register/send-otp', async (req, res) => {
   try {
     const parsed = registerSchema.safeParse(req.body);
@@ -405,9 +462,9 @@ app.post('/api/auth/register/send-otp', async (req, res) => {
     const d = parsed.data;
     const normalizedEmail = d.email.toLowerCase().trim();
 
-    const existing = await User.findOne({ email: normalizedEmail }).lean();
-    if (existing) {
-      return res.status(409).json({ error: 'An account with this email already exists' });
+    const dupErr = await checkRegistrationDuplicates(d);
+    if (dupErr) {
+      return res.status(dupErr.status).json({ error: dupErr.error });
     }
 
     const otp = String(crypto.randomInt(100000, 1000000));
@@ -475,9 +532,9 @@ app.post('/api/auth/register/verify-otp', async (req, res) => {
     const d = parsed.data;
     const normalizedEmail = d.email.toLowerCase().trim();
 
-    const existing = await User.findOne({ email: normalizedEmail }).lean();
-    if (existing) {
-      return res.status(409).json({ error: 'An account with this email already exists' });
+    const dupErr = await checkRegistrationDuplicates(d);
+    if (dupErr) {
+      return res.status(dupErr.status).json({ error: dupErr.error });
     }
 
     const verDoc = await SignupVerification.findOne({ email: normalizedEmail });
@@ -503,26 +560,10 @@ app.post('/api/auth/register/verify-otp', async (req, res) => {
   }
 });
 
-app.post('/api/auth/register', async (req, res) => {
-  try {
-    const parsed = registerSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0].message, issues: parsed.error.issues });
-    }
-    const d = parsed.data;
-    const normalizedEmail = d.email.toLowerCase().trim();
-
-    const existing = await User.findOne({ email: normalizedEmail }).lean();
-    if (existing) {
-      return res.status(409).json({ error: 'An account with this email already exists' });
-    }
-
-    const result = await createRegisteredStudentAccount(d, req, res);
-    return res.status(201).json(result);
-  } catch (err) {
-    console.error('Register error:', err);
-    return res.status(500).json({ error: 'Registration failed' });
-  }
+app.post('/api/auth/register', async (_req, res) => {
+  return res.status(400).json({
+    error: 'Email OTP verification is required to create a student account. Please complete signup via /auth/register.',
+  });
 });
 
 app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
@@ -537,16 +578,12 @@ app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Email or User ID is required' });
     }
 
-    const { fixedAdminUserId } = getAdminConfig();
     let user = null;
 
     if (loginType === 'ADMIN') {
-      if (rawId !== fixedAdminUserId) {
-        return res.status(401).json({ error: 'Invalid Admin User ID or password' });
-      }
       user = await User.findOne({
         role: 'ADMIN',
-        $or: [{ adminUserId: rawId }, { studentId: rawId }],
+        $or: [{ adminUserId: rawId }, { studentId: rawId }, { studentId: rawId.toUpperCase() }],
       });
     } else {
       user = rawId.includes('@')
@@ -749,8 +786,8 @@ app.post('/api/auth/reset-password', forgotPwRateLimiter, async (req, res) => {
     const newPassword = String(req.body?.password || req.body?.newPassword || '');
     const signInAfterReset = Boolean(req.body?.signIn);
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'Password must be between 6 and 128 characters' });
     }
 
     let resetDoc = null;
@@ -776,6 +813,9 @@ app.post('/api/auth/reset-password', forgotPwRateLimiter, async (req, res) => {
     const user = await User.findById(resetDoc.userId);
     if (!user) {
       return res.status(404).json({ error: 'Account not found' });
+    }
+    if (user.role === 'ADMIN' && resetDoc.purpose !== 'ADMIN_RESET') {
+      return res.status(403).json({ error: 'Admin password must be reset via Admin recovery.' });
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
@@ -899,10 +939,7 @@ app.post('/api/auth/admin/forgot-password', forgotPwRateLimiter, async (req, res
       expiresAt,
     });
 
-    const originHeader =
-      req.headers.origin ||
-      `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host || 'localhost:3000'}`;
-    const safeOrigin = String(req.body?.origin || originHeader).replace(/\/$/, '');
+    const safeOrigin = resolveSafeFrontendOrigin(req.body?.origin, req);
     const resetLink = `${safeOrigin}/auth/reset-password?token=${encodeURIComponent(rawToken)}&role=admin`;
 
     const emailResult = await sendBrevoEmail({
@@ -1105,12 +1142,13 @@ app.get('/api/auth/google/url', (req, res) => {
   if (!clientId) {
     return res.status(400).json({ error: 'Google Client ID is not configured on backend' });
   }
-  const originHeader = req.headers.origin || `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host || 'localhost:3000'}`;
-  const origin = String(req.query.origin || originHeader).replace(/\/$/, '');
+  const origin = resolveSafeFrontendOrigin(req.query.origin, req);
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${origin}/svc/auth/api/auth/google/callback`;
+  const rawRedirect = String(req.query.redirect || '');
+  const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '';
   const statePayload = Buffer.from(
     JSON.stringify({
-      redirect: String(req.query.redirect || ''),
+      redirect: safeRedirect,
       course: String(req.query.course || 'Full Stack'),
       batchTiming: String(req.query.batchTiming || 'Evening'),
       city: String(req.query.city || ''),
@@ -1141,7 +1179,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
   } catch {
     // ignore malformed state
   }
-  const safeOrigin = (stateObj.origin || 'http://localhost:3000').replace(/\/$/, '');
+  const safeOrigin = resolveSafeFrontendOrigin(stateObj.origin, req);
 
   try {
     if (req.query.error || !req.query.code) {
@@ -1182,7 +1220,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
     );
 
     const defaultDest =
-      stateObj.redirect && stateObj.redirect.startsWith('/')
+      stateObj.redirect && stateObj.redirect.startsWith('/') && !stateObj.redirect.startsWith('//')
         ? stateObj.redirect
         : result.user.role === 'ADMIN'
           ? '/admin'
@@ -1209,11 +1247,20 @@ app.post('/api/auth/set-password', authenticateToken, async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
+    if (user.role === 'ADMIN') {
+      const pwErr = validateStrongAdminPassword(newPassword);
+      if (pwErr) return res.status(400).json({ error: pwErr });
+    }
     user.passwordHash = await bcrypt.hash(newPassword, 12);
     user.hasPassword = true;
     user.authProvider = user.authProvider === 'google' ? 'both' : user.authProvider || 'local';
     user.passwordChangedAt = new Date();
     await user.save();
+
+    await Session.updateMany(
+      { userId: user._id, jti: { $ne: req.user.jti }, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
 
     const fullUser = await loadFullUserByObjectId(user._id);
     return res.json({
@@ -1448,6 +1495,9 @@ app.post('/api/auth/projects', authenticateToken, async (req, res) => {
 
 app.patch('/api/auth/projects/:id', authenticateToken, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid project ID' });
+    }
     const existing = await Project.findById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: 'Project not found' });
@@ -1476,6 +1526,9 @@ app.patch('/api/auth/projects/:id', authenticateToken, async (req, res) => {
 
 app.delete('/api/auth/projects/:id', authenticateToken, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid project ID' });
+    }
     const existing = await Project.findById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: 'Project not found' });
@@ -1616,6 +1669,9 @@ app.get('/api/auth/admin/students', authenticateToken, requireAdmin, async (req,
 app.get('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const idParam = req.params.id.trim();
+    if (!idParam.includes('-') && !mongoose.isValidObjectId(idParam)) {
+      return res.status(400).json({ error: 'Invalid student ID' });
+    }
     const user = idParam.includes('-')
       ? await User.findOne({ studentId: idParam.toUpperCase() }).lean()
       : await User.findById(idParam).lean();
@@ -1688,6 +1744,9 @@ app.post('/api/auth/admin/students', authenticateToken, requireAdmin, async (req
 
 app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid student ID' });
+    }
     const b = req.body || {};
     const userDoc = await User.findById(req.params.id);
     if (!userDoc) return res.status(404).json({ error: 'Student not found' });
@@ -1696,7 +1755,14 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
     }
 
     if (b.name) userDoc.name = String(b.name).trim();
-    if (b.email) userDoc.email = String(b.email).toLowerCase().trim();
+    if (b.email) {
+      const nextEmail = String(b.email).toLowerCase().trim();
+      const emailClash = await User.exists({ email: nextEmail, _id: { $ne: userDoc._id } });
+      if (emailClash) {
+        return res.status(409).json({ error: 'Another account already uses this email address' });
+      }
+      userDoc.email = nextEmail;
+    }
     if (b.status && ['ACTIVE', 'INACTIVE', 'SUSPENDED'].includes(b.status)) {
       userDoc.status = b.status;
       if (b.status !== 'ACTIVE') {
@@ -1705,6 +1771,9 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
     }
     if (b.role && ['STUDENT', 'ADMIN'].includes(b.role)) {
       userDoc.role = b.role;
+      if (b.role === 'ADMIN' && !userDoc.adminUserId) {
+        userDoc.adminUserId = userDoc.studentId;
+      }
     }
     await userDoc.save();
 
@@ -1778,6 +1847,9 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
 
 app.delete('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid student ID' });
+    }
     if (req.params.id === req.user.userId) {
       return res.status(400).json({ error: 'Cannot delete your own admin account' });
     }

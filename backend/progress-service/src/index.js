@@ -5,8 +5,8 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const { z } = require('zod');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
-const { Portfolio, StudentProfile, StudentProgress, Submission, User } = require('../../shared/models');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
+const { Assignment, Portfolio, StudentProfile, StudentProgress, Submission, User } = require('../../shared/models');
 const { authenticateToken, requireAdmin, isOwnerOrAdmin, cookieParser } = require('../../shared/authMiddleware');
 
 const app = express();
@@ -34,7 +34,7 @@ async function resolveTargetUserId(paramId) {
     const u = await User.findOne({ studentId: paramId.toUpperCase() }, { _id: 1 }).lean();
     return u ? u._id.toString() : null;
   }
-  return paramId;
+  return mongoose.isValidObjectId(paramId) ? paramId : null;
 }
 
 async function ensureProgressDoc(userId) {
@@ -318,13 +318,27 @@ app.post('/api/progress/problem-solved', authenticateToken, async (req, res) => 
       });
     }
 
-    const xpMap = { Easy: 30, Medium: 60, Hard: 100, Difficult: 120 };
-    const xp = xpMap[difficulty] || 50;
+    const acceptedSubmission = await Submission.findOne(
+      { userId, problemSlug, status: 'ACCEPTED' },
+      { _id: 1 }
+    ).lean();
+    if (!acceptedSubmission) {
+      return res.status(403).json({
+        error: 'An accepted submission in Challenges is required before recording problem completion.',
+      });
+    }
 
-    doc.solvedProblems.push({ problemSlug, difficulty, solvedAt: new Date() });
+    const problemDoc = await Assignment.findOne({ slug: problemSlug }, { difficulty: 1, title: 1 }).lean();
+    const resolvedDifficulty = problemDoc?.difficulty || difficulty;
+    const resolvedTitle = problemDoc?.title || problemTitle || problemSlug;
+
+    const xpMap = { Easy: 30, Medium: 60, Hard: 100, Difficult: 120 };
+    const xp = xpMap[resolvedDifficulty] || 50;
+
+    doc.solvedProblems.push({ problemSlug, difficulty: resolvedDifficulty, solvedAt: new Date() });
     doc.activities.push({
       type: 'PROBLEM_SOLVED',
-      title: `Solved: ${problemTitle || problemSlug} (${difficulty})`,
+      title: `Solved: ${resolvedTitle} (${resolvedDifficulty})`,
       xpEarned: xp,
       createdAt: new Date(),
     });

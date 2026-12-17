@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
+  BarChart3,
   BookOpen,
   CheckCircle2,
   ClipboardList,
@@ -11,16 +12,23 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
+  Home,
   KeyRound,
   Layers,
+  LogOut,
+  Mail,
+  MessageSquare,
   Plus,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Trash2,
   UserPlus,
+  Users,
   XCircle,
 } from 'lucide-react';
-import { SERVICE_URLS, apiFetch } from '@/lib/api';
+import { INSTITUTE_CONFIG, SERVICE_URLS, apiFetch } from '@/lib/api';
 import { AuthUser, useAuthStore } from '@/hooks/useAuthStore';
 import { AdmissionPDFData, generateAdmissionPDF } from '@/components/PDFGenerator/PDFGenerator';
 import styles from './page.module.css';
@@ -65,9 +73,49 @@ interface AssignmentItem {
   isCodingChallenge?: boolean;
 }
 
+type AdminSection =
+  | 'dashboard'
+  | 'students'
+  | 'admissions'
+  | 'contacts'
+  | 'courses'
+  | 'lessons'
+  | 'assignments'
+  | 'email'
+  | 'users'
+  | 'reports'
+  | 'settings'
+  | 'security';
+
+function downloadCsv(filename: string, rows: string[][]) {
+  const csv = rows
+    .map((row) =>
+      row
+        .map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`)
+        .join(',')
+    )
+    .join('\r\n');
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function getAdminInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || 'AD';
+}
+
 export default function AdminPanelPage() {
   const { user, setAuth, logout } = useAuthStore();
-  const [tab, setTab] = useState<'students' | 'courses' | 'lessons' | 'assignments' | 'admissions' | 'contacts' | 'security'>('students');
+  const [tab, setTab] = useState<AdminSection>('dashboard');
 
   // Gate login
   const [loginId, setLoginId] = useState('');
@@ -88,6 +136,8 @@ export default function AdminPanelPage() {
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+  const [lastLoadedAt, setLastLoadedAt] = useState<Date | null>(null);
 
   const [studentQuery, setStudentQuery] = useState('');
   const [admFilter, setAdmFilter] = useState('ALL');
@@ -121,14 +171,15 @@ export default function AdminPanelPage() {
   const [assignDiff, setAssignDiff] = useState('Medium');
   const [assignCat, setAssignCat] = useState('Coursework');
   const [assignDesc, setAssignDesc] = useState('');
-  const [assignMarks, setAssignMarks] = useState(100);
+  const [assignMarks, setAssignMarks] = useState('100');
 
   const isAdmin = user?.role === 'ADMIN';
 
   const loadAll = useCallback(async () => {
     if (!isAdmin) return;
+    setLoadingData(true);
     try {
-      const [sRes, aRes, cRes, crRes, subRes, asgRes] = await Promise.all([
+      const results = await Promise.allSettled([
         apiFetch<{ students: AuthUser[] }>(`${SERVICE_URLS.auth}/api/auth/admin/students`),
         apiFetch<{ applications: AdmissionPDFData[] }>(`${SERVICE_URLS.admission}/api/admission/admin/list`),
         apiFetch<{ messages: ContactMsg[] }>(`${SERVICE_URLS.contact}/api/contact/admin/list`),
@@ -136,19 +187,33 @@ export default function AdminPanelPage() {
         apiFetch<{ subjects: SubjectItem[] }>(`${SERVICE_URLS.notes}/api/notes/subjects`),
         apiFetch<{ assignments: AssignmentItem[] }>(`${SERVICE_URLS.notes}/api/notes/assignments`),
       ]);
-      setStudents(sRes.students || []);
-      setAdmissions(aRes.applications || []);
-      setContacts(cRes.messages || []);
-      setCourses(crRes.courses || []);
-      setSubjects(subRes.subjects || []);
-      setAssignments(asgRes.assignments || []);
-      if ((subRes.subjects || []).length > 0 && !subRes.subjects.some((s) => s.slug === lessonSubjSlug)) {
-        setLessonSubjSlug(subRes.subjects[0].slug);
+
+      if (results[0].status === 'fulfilled') setStudents(results[0].value.students || []);
+      if (results[1].status === 'fulfilled') setAdmissions(results[1].value.applications || []);
+      if (results[2].status === 'fulfilled') setContacts(results[2].value.messages || []);
+      if (results[3].status === 'fulfilled') setCourses(results[3].value.courses || []);
+      if (results[4].status === 'fulfilled') {
+        const loadedSubjects = results[4].value.subjects || [];
+        setSubjects(loadedSubjects);
+        if (loadedSubjects.length > 0) {
+          setLessonSubjSlug((prev) =>
+            loadedSubjects.some((s) => s.slug === prev) ? prev : loadedSubjects[0].slug
+          );
+        }
       }
+      if (results[5].status === 'fulfilled') setAssignments(results[5].value.assignments || []);
+
+      const failedCount = results.filter((r) => r.status === 'rejected').length;
+      if (failedCount > 0) {
+        toast.error(`${failedCount} admin data source${failedCount === 1 ? '' : 's'} could not be loaded. Use Refresh to retry.`);
+      }
+      if (results.some((r) => r.status === 'fulfilled')) setLastLoadedAt(new Date());
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load admin data');
+    } finally {
+      setLoadingData(false);
     }
-  }, [isAdmin, lessonSubjSlug]);
+  }, [isAdmin]);
 
   useEffect(() => {
     loadAll();
@@ -219,7 +284,22 @@ export default function AdminPanelPage() {
     }
   }
 
+  async function grantAdminRole(s: AuthUser) {
+    if (!window.confirm(`Grant administrator access to ${s.name}? This gives access to all admin controls.`)) return;
+    try {
+      await apiFetch(`${SERVICE_URLS.auth}/api/auth/admin/students/${s.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'ADMIN' }),
+      });
+      toast.success(`Administrator access granted to ${s.name}`);
+      loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update user role');
+    }
+  }
+
   async function deleteStudent(s: AuthUser) {
+    if (!window.confirm(`Permanently delete ${s.name} (${s.studentId}) and all their records?`)) return;
     try {
       await apiFetch(`${SERVICE_URLS.auth}/api/auth/admin/students/${s.id}`, {
         method: 'DELETE',
@@ -318,6 +398,12 @@ export default function AdminPanelPage() {
 
   async function addAssignment(e: React.FormEvent) {
     e.preventDefault();
+    const maxMarks = Number(assignMarks);
+    if (!assignMarks.trim() || !Number.isSafeInteger(maxMarks) || maxMarks <= 0) {
+      toast.error('Maximum marks must be a positive whole number.');
+      return;
+    }
+
     try {
       await apiFetch(`${SERVICE_URLS.notes}/api/notes/admin/assignments`, {
         method: 'POST',
@@ -326,12 +412,13 @@ export default function AdminPanelPage() {
           difficulty: assignDiff,
           category: assignCat,
           description: assignDesc,
-          maxMarks: Number(assignMarks) || 100,
+          maxMarks,
           isCodingChallenge: false,
         }),
       });
       setAssignTitle('');
       setAssignDesc('');
+      setAssignMarks('100');
       toast.success('Assignment created!');
       loadAll();
     } catch (err) {
@@ -458,7 +545,7 @@ export default function AdminPanelPage() {
           <div className={styles.adminBadge} style={{ marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <ShieldCheck size={15} /> SK Classes Admin Access
           </div>
-          <h1 style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: 6 }}>Admin Panel Login</h1>
+          <h1 style={{ fontSize: '1.35rem', fontWeight: 750, color: '#0f172a', marginBottom: 6 }}>Administration Login</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 20 }}>
             {user
               ? `Currently signed in as ${user.name} (${user.role}). Sign in with an ADMIN account to manage students & admissions.`
@@ -500,6 +587,12 @@ export default function AdminPanelPage() {
   }
 
   const onlyStudents = students.filter((s) => s.role === 'STUDENT');
+  const activeStudents = onlyStudents.filter((s) => (s.status || 'ACTIVE').toUpperCase() === 'ACTIVE').length;
+  const pendingAdmissions = admissions.filter((a) => {
+    const status = (a.status || 'IN_PROCESS').toUpperCase();
+    return status === 'IN_PROCESS' || status === 'PENDING';
+  }).length;
+  const openContacts = contacts.filter((c) => c.status?.toUpperCase() === 'NEW').length;
   const filteredStudents = onlyStudents.filter(
     (s) =>
       !studentQuery.trim() ||
@@ -508,77 +601,345 @@ export default function AdminPanelPage() {
       s.email.toLowerCase().includes(studentQuery.toLowerCase())
   );
   const filteredAdmissions = admissions.filter(
-    (a) => admFilter === 'ALL' || (a.status || 'IN_PROCESS') === admFilter
+    (a) => {
+      if (admFilter === 'ALL') return true;
+      const status = (a.status || 'IN_PROCESS').toUpperCase();
+      if (admFilter === 'IN_PROCESS') return status === 'IN_PROCESS' || status === 'PENDING';
+      return status === admFilter;
+    }
   );
   const activeSubjectObj = subjects.find((s) => s.slug === lessonSubjSlug);
+  const adminUsers = students.filter((s) => s.role === 'ADMIN');
+  const sectionTitles: Record<AdminSection, string> = {
+    dashboard: 'Dashboard',
+    students: 'Student Management',
+    admissions: 'Registrations',
+    contacts: 'Enquiry Management',
+    courses: 'Course Management',
+    lessons: 'Notes & Lessons',
+    assignments: 'Assignments',
+    email: 'Email & Notifications',
+    users: 'User & Role Management',
+    reports: 'Reports',
+    settings: 'Settings',
+    security: 'Password & Security',
+  };
+  const activityItems = [
+    ...onlyStudents.map((s) => ({
+      key: `student-${s.id}`,
+      kind: 'Student',
+      title: s.name,
+      detail: `Student account · ${s.studentId}`,
+      at: (s as AuthUser & { createdAt?: string }).createdAt || '',
+    })),
+    ...admissions.map((a) => ({
+      key: `admission-${a.applicationId}`,
+      kind: 'Registration',
+      title: a.fullName,
+      detail: `Application ${a.applicationId} · ${a.status || 'IN_PROCESS'}`,
+      at: a.submittedAt || '',
+    })),
+    ...contacts.map((c) => ({
+      key: `contact-${c.id}`,
+      kind: 'Enquiry',
+      title: c.name,
+      detail: `${c.subject} · ${c.status}`,
+      at: c.createdAt || '',
+    })),
+  ]
+    .filter((item) => item.at && !Number.isNaN(Date.parse(item.at)))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 8);
 
   return (
     <div className={styles.wrapper}>
-      <div className={styles.header}>
-        <div>
-          <span className={styles.adminBadge}>ADMIN ID: {user.studentId}</span>
-          <h1 className={styles.title} style={{ marginTop: 6 }}>SK Classes Admin Panel</h1>
-        </div>
-
-        <div className={styles.actionRow}>
-          <Link href="/portfolio" className={styles.miniBtn}>
-            <ExternalLink size={14} /> SK Community
-          </Link>
-          <button className={styles.miniBtn} onClick={loadAll}>
-            <RefreshCw size={14} /> Refresh
-          </button>
-          <button className={styles.miniBtn} onClick={logout}>
-            Logout
-          </button>
-        </div>
-      </div>
-
-      <div className={styles.statsGrid}>
-        <div className={styles.statCard}>
-          <div className={styles.statVal}>{onlyStudents.length}</div>
-          <div className={styles.statLabel}>Registered Students (SKS IDs)</div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={styles.statVal}>{subjects.length} / {subjects.reduce((a, s) => a + (s._count?.topics || 0), 0)}</div>
-          <div className={styles.statLabel}>Subjects / Notes Chapters</div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={styles.statVal}>
-            {admissions.filter((a) => a.status === 'IN_PROCESS').length}
+      <div className={styles.adminLayout}>
+        <aside className={styles.sidebar}>
+          <div className={styles.brand}>
+            <img className={styles.brandLogo} src="/logo.svg" alt="SK Classes logo" />
+            <div className={styles.brandText}>
+              <strong>SK - Key of Success</strong>
+              <span>Hello Sahil Khan</span>
+            </div>
           </div>
-          <div className={styles.statLabel}>Pending Admissions</div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={styles.statVal}>
-            {contacts.filter((c) => c.status === 'NEW').length}
+          <nav className={styles.sideNav} aria-label="Admin sections">
+            <span className={styles.navCaption}>Workspace</span>
+            <button className={`${styles.navItem} ${tab === 'dashboard' ? styles.navActive : ''}`} onClick={() => setTab('dashboard')}>
+              <Home size={17} /> Dashboard
+            </button>
+            <span className={styles.navCaption}>People</span>
+            <button className={`${styles.navItem} ${tab === 'students' ? styles.navActive : ''}`} onClick={() => setTab('students')}>
+              <Users size={17} /> Students <span className={styles.navCount}>{onlyStudents.length}</span>
+            </button>
+            <button className={`${styles.navItem} ${tab === 'admissions' ? styles.navActive : ''}`} onClick={() => setTab('admissions')}>
+              <UserPlus size={17} /> Registrations <span className={styles.navCount}>{admissions.length}</span>
+            </button>
+            <button className={`${styles.navItem} ${tab === 'contacts' ? styles.navActive : ''}`} onClick={() => setTab('contacts')}>
+              <MessageSquare size={17} /> Enquiries <span className={styles.navCount}>{openContacts}</span>
+            </button>
+            <span className={styles.navCaption}>Learning</span>
+            <button className={`${styles.navItem} ${tab === 'courses' ? styles.navActive : ''}`} onClick={() => setTab('courses')}>
+              <Layers size={17} /> Courses &amp; Subjects
+            </button>
+            <button className={`${styles.navItem} ${tab === 'lessons' ? styles.navActive : ''}`} onClick={() => setTab('lessons')}>
+              <BookOpen size={17} /> Notes &amp; Lessons
+            </button>
+            <button className={`${styles.navItem} ${tab === 'assignments' ? styles.navActive : ''}`} onClick={() => setTab('assignments')}>
+              <ClipboardList size={17} /> Assignments
+            </button>
+            <span className={styles.navCaption}>Administration</span>
+            <button className={`${styles.navItem} ${tab === 'email' ? styles.navActive : ''}`} onClick={() => setTab('email')}>
+              <Mail size={17} /> Email &amp; Notifications
+            </button>
+            <button className={`${styles.navItem} ${tab === 'users' ? styles.navActive : ''}`} onClick={() => setTab('users')}>
+              <ShieldCheck size={17} /> User &amp; Roles
+            </button>
+            <button className={`${styles.navItem} ${tab === 'reports' ? styles.navActive : ''}`} onClick={() => setTab('reports')}>
+              <BarChart3 size={17} /> Reports
+            </button>
+            <button className={`${styles.navItem} ${tab === 'settings' || tab === 'security' ? styles.navActive : ''}`} onClick={() => setTab('settings')}>
+              <Settings size={17} /> Settings
+            </button>
+          </nav>
+          <div className={styles.sidebarBottom}>
+            <div className={styles.adminIdentity}>
+              <div className={styles.adminAvatar}>{getAdminInitials(user.name)}</div>
+              <div className={styles.adminIdentityText}>
+                <strong>{user.name}</strong>
+                <span>{user.studentId}</span>
+              </div>
+            </div>
+            <button className={styles.logoutBtn} onClick={logout}>
+              <LogOut size={16} /> Secure logout
+            </button>
           </div>
-          <div className={styles.statLabel}>Open Contact Enquiries</div>
-        </div>
-      </div>
+        </aside>
 
-      <div className={styles.tabs}>
-        <button className={`${styles.tabBtn} ${tab === 'students' ? styles.tabActive : ''}`} onClick={() => setTab('students')}>
-          Students &amp; Progress ({onlyStudents.length})
-        </button>
-        <button className={`${styles.tabBtn} ${tab === 'courses' ? styles.tabActive : ''}`} onClick={() => setTab('courses')}>
-          <Layers size={14} style={{ display: 'inline', marginRight: 5 }} /> Courses &amp; Subjects
-        </button>
-        <button className={`${styles.tabBtn} ${tab === 'lessons' ? styles.tabActive : ''}`} onClick={() => setTab('lessons')}>
-          <BookOpen size={14} style={{ display: 'inline', marginRight: 5 }} /> Notes &amp; Lessons
-        </button>
-        <button className={`${styles.tabBtn} ${tab === 'assignments' ? styles.tabActive : ''}`} onClick={() => setTab('assignments')}>
-          <ClipboardList size={14} style={{ display: 'inline', marginRight: 5 }} /> Assignments ({assignments.length})
-        </button>
-        <button className={`${styles.tabBtn} ${tab === 'admissions' ? styles.tabActive : ''}`} onClick={() => setTab('admissions')}>
-          Admissions ({admissions.length})
-        </button>
-        <button className={`${styles.tabBtn} ${tab === 'contacts' ? styles.tabActive : ''}`} onClick={() => setTab('contacts')}>
-          Contacts ({contacts.length})
-        </button>
-        <button className={`${styles.tabBtn} ${tab === 'security' ? styles.tabActive : ''}`} onClick={() => setTab('security')}>
-          <KeyRound size={14} style={{ display: 'inline', marginRight: 5 }} /> Change Password
-        </button>
-      </div>
+        <main className={styles.mainContent}>
+          <header className={styles.header}>
+            <div>
+              <div className={styles.eyebrow}>Administration</div>
+              <h1 className={styles.title}>{sectionTitles[tab]}</h1>
+              {lastLoadedAt && (
+                <div className={styles.updatedText}>
+                  Data refreshed {lastLoadedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </div>
+              )}
+            </div>
+            <div className={styles.actionRow}>
+              <Link href="/" className={styles.miniBtn}><ExternalLink size={14} /> View website</Link>
+              <button className={styles.miniBtn} onClick={loadAll} disabled={loadingData}>
+                <RefreshCw size={14} className={loadingData ? styles.spinning : undefined} /> {loadingData ? 'Refreshing' : 'Refresh data'}
+              </button>
+            </div>
+          </header>
+
+          {tab === 'dashboard' && (
+            <>
+              <div className={styles.statsGrid}>
+                <div className={styles.statCard}>
+                  <div className={styles.statLabel}>Total students</div>
+                  <div className={styles.statVal}>{onlyStudents.length}</div>
+                  <div className={styles.statNote}>{activeStudents} active accounts</div>
+                </div>
+                <div className={styles.statCard}>
+                  <div className={styles.statLabel}>Registrations</div>
+                  <div className={styles.statVal}>{admissions.length}</div>
+                  <div className={styles.statNote}>{pendingAdmissions} awaiting review</div>
+                </div>
+                <div className={styles.statCard}>
+                  <div className={styles.statLabel}>Enquiries</div>
+                  <div className={styles.statVal}>{contacts.length}</div>
+                  <div className={styles.statNote}>{openContacts} open enquiries</div>
+                </div>
+                <div className={styles.statCard}>
+                  <div className={styles.statLabel}>Tracked records</div>
+                  <div className={styles.statVal}>{onlyStudents.length + admissions.length + contacts.length}</div>
+                  <div className={styles.statNote}>Students, registrations &amp; enquiries</div>
+                </div>
+              </div>
+              <div className={styles.dashboardGrid}>
+                <section className={styles.panel}>
+                  <div className={styles.panelHeading}>
+                    <div>
+                      <h2>Recent activity</h2>
+                      <p>Latest dated student, registration and enquiry records</p>
+                    </div>
+                  </div>
+                  {activityItems.length ? (
+                    <div className={styles.activityList}>
+                      {activityItems.map((item) => (
+                        <div className={styles.activityItem} key={item.key}>
+                          <span className={styles.activityDot} />
+                          <div className={styles.activityBody}>
+                            <strong>{item.title}</strong>
+                            <span>{item.detail}</span>
+                          </div>
+                          <time dateTime={item.at}>{new Date(item.at).toLocaleDateString()}</time>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className={styles.emptyState}>No dated activity is available yet.</p>
+                  )}
+                </section>
+                <section className={styles.panel}>
+                  <div className={styles.panelHeading}>
+                    <div>
+                      <h2>Quick access</h2>
+                      <p>Common administration tasks</p>
+                    </div>
+                  </div>
+                  <div className={styles.quickLinks}>
+                    <button onClick={() => setTab('students')}><Users size={17} /> Manage students</button>
+                    <button onClick={() => setTab('admissions')}><UserPlus size={17} /> Review registrations</button>
+                    <button onClick={() => setTab('contacts')}><MessageSquare size={17} /> View enquiries</button>
+                    <button onClick={() => setTab('reports')}><FileText size={17} /> Download reports</button>
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+
+      {tab === 'email' && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}>
+            <div>
+              <h2>Email &amp; notifications</h2>
+              <p>Current email activity and configuration notes</p>
+            </div>
+          </div>
+          <div className={styles.settingsGrid}>
+            <div className={styles.settingsCard}>
+              <span className={styles.settingsLabel}>Open enquiries</span>
+              <strong>{openContacts}</strong>
+              <span>New messages awaiting review</span>
+            </div>
+            <div className={styles.settingsCard}>
+              <span className={styles.settingsLabel}>Pending registrations</span>
+              <strong>{pendingAdmissions}</strong>
+              <span>Applications awaiting review</span>
+            </div>
+          </div>
+          <div className={styles.notice}>
+            Signup verification and admission email delivery are configured by the backend service environment. This project does not expose notification templates or delivery toggles in its current admin API; no email settings are changed here.
+          </div>
+          <button className={styles.primaryBtn} onClick={() => setTab('contacts')}>
+            <MessageSquare size={16} /> Review enquiries
+          </button>
+        </section>
+      )}
+
+      {tab === 'users' && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}>
+            <div>
+              <h2>Administrator access</h2>
+              <p>{adminUsers.length} administrator account{adminUsers.length === 1 ? '' : 's'} · {onlyStudents.length} student account{onlyStudents.length === 1 ? '' : 's'}</p>
+            </div>
+          </div>
+          <div className={styles.notice}>
+            Granting administrator access allows full access to student, registration and enquiry records. Dedicated administrator accounts are protected from role changes.
+          </div>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead><tr><th>Name</th><th>Account ID</th><th>Email</th><th>Role</th><th>Access</th></tr></thead>
+              <tbody>
+                {students.map((account) => (
+                  <tr key={account.id}>
+                    <td><strong>{account.name}</strong></td>
+                    <td>{account.studentId}</td>
+                    <td>{account.email}</td>
+                    <td>{account.role}</td>
+                    <td>
+                      {account.role === 'STUDENT' ? (
+                        <button className={styles.miniBtn} onClick={() => grantAdminRole(account)}>Grant admin access</button>
+                      ) : (
+                        <span className={styles.pillOk}>Administrator</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {students.length === 0 && <tr><td colSpan={5} className={styles.emptyState}>No accounts are available.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {tab === 'reports' && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}>
+            <div>
+              <h2>Reports</h2>
+              <p>Export the currently loaded records as CSV files</p>
+            </div>
+          </div>
+          <div className={styles.reportGrid}>
+            <div className={styles.reportCard}>
+              <Users size={20} />
+              <strong>Student report</strong>
+              <span>{onlyStudents.length} student records</span>
+              <button className={styles.miniBtn} onClick={() => downloadCsv('sk-classes-students.csv', [
+                ['Student ID', 'Name', 'Email', 'Course', 'Batch', 'Status', 'XP', 'Notes completed', 'Problems solved'],
+                ...onlyStudents.map((s) => [s.studentId, s.name, s.email, s.course || '', s.batchTiming || '', s.status || 'ACTIVE', String(s.progress?.xp ?? 0), String(s.progress?.totalNotesRead ?? 0), String(s.progress?.totalSolved ?? 0)]),
+              ])}><Download size={14} /> Export CSV</button>
+            </div>
+            <div className={styles.reportCard}>
+              <UserPlus size={20} />
+              <strong>Registration report</strong>
+              <span>{admissions.length} application records</span>
+              <button className={styles.miniBtn} onClick={() => downloadCsv('sk-classes-registrations.csv', [
+                ['Application ID', 'Name', 'Email', 'Mobile', 'Course', 'Batch', 'Status', 'Submitted'],
+                ...admissions.map((a) => [a.applicationId, a.fullName, a.email, a.mobile, a.course, a.batchTiming, a.status || 'IN_PROCESS', a.submittedAt]),
+              ])}><Download size={14} /> Export CSV</button>
+            </div>
+            <div className={styles.reportCard}>
+              <MessageSquare size={20} />
+              <strong>Enquiry report</strong>
+              <span>{contacts.length} enquiry records</span>
+              <button className={styles.miniBtn} onClick={() => downloadCsv('sk-classes-enquiries.csv', [
+                ['Name', 'Email', 'Phone', 'Subject', 'Message', 'Status', 'Received'],
+                ...contacts.map((c) => [c.name, c.email, c.phone || '', c.subject, c.message, c.status, c.createdAt]),
+              ])}><Download size={14} /> Export CSV</button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {tab === 'settings' && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeading}>
+            <div>
+              <h2>Website &amp; admin settings</h2>
+              <p>Current website details and account security</p>
+            </div>
+          </div>
+          <div className={styles.settingsGrid}>
+            <div className={styles.settingsCard}>
+              <span className={styles.settingsLabel}>Website identity</span>
+              <strong>{INSTITUTE_CONFIG.name}</strong>
+              <span>{INSTITUTE_CONFIG.type}</span>
+            </div>
+            <div className={styles.settingsCard}>
+              <span className={styles.settingsLabel}>Contact email</span>
+              <strong>{INSTITUTE_CONFIG.email}</strong>
+              <span>{INSTITUTE_CONFIG.phone}</span>
+            </div>
+            <div className={styles.settingsCard}>
+              <span className={styles.settingsLabel}>Signed-in administrator</span>
+              <strong>{user.name}</strong>
+              <span>{user.studentId} · {user.email}</span>
+            </div>
+          </div>
+          <div className={styles.notice}>
+            Website identity and contact details are environment-configured; editing is not available in the existing admin API.
+          </div>
+          <button className={styles.primaryBtn} onClick={() => setTab('security')}>
+            <KeyRound size={16} /> Password &amp; security
+          </button>
+        </section>
+      )}
 
       {tab === 'students' && (
         <div className={styles.panel}>
@@ -638,7 +999,7 @@ export default function AdminPanelPage() {
               <tbody>
                 {filteredStudents.map((s) => (
                   <tr key={s.id}>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#1e3a5f' }}>
                       {s.studentId}
                     </td>
                     <td><strong>{s.name}</strong></td>
@@ -815,7 +1176,18 @@ export default function AdminPanelPage() {
             </select>
             <div style={{ display: 'flex', gap: 8 }}>
               <input className={styles.input} placeholder="Category (e.g. React)" value={assignCat} onChange={(e) => setAssignCat(e.target.value)} style={{ flex: 1 }} />
-              <input className={styles.input} type="number" placeholder="Max Marks" value={assignMarks} onChange={(e) => setAssignMarks(Number(e.target.value))} style={{ width: 95 }} />
+              <input
+                className={styles.input}
+                type="number"
+                min={1}
+                step={1}
+                required
+                aria-label="Maximum marks"
+                placeholder="Max Marks"
+                value={assignMarks}
+                onChange={(e) => setAssignMarks(e.target.value)}
+                style={{ width: 95 }}
+              />
             </div>
             <textarea required rows={3} className={styles.input} placeholder="Assignment instructions & deliverables..." value={assignDesc} onChange={(e) => setAssignDesc(e.target.value)} style={{ gridColumn: '1 / -1' }} />
             <div>
@@ -1042,6 +1414,8 @@ export default function AdminPanelPage() {
           </div>
         </div>
       )}
+        </main>
+      </div>
     </div>
   );
 }

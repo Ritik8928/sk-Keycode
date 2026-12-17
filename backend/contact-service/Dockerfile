@@ -1,9 +1,11 @@
 FROM node:20-alpine
 WORKDIR /app
-COPY package*.json ./
-RUN npm install --production
-COPY prisma ./prisma
-RUN npx prisma generate
-COPY src ./src
+COPY shared/package*.json ./shared/
+RUN cd shared && npm install --production
+COPY shared ./shared
+COPY contact-service/package*.json ./contact-service/
+RUN cd contact-service && npm install --production
+COPY contact-service/src ./contact-service/src
+WORKDIR /app/contact-service
 EXPOSE 4006
-CMD ["sh", "-c", "npx prisma db push && node src/index.js"]
+CMD ["node", "src/index.js"]

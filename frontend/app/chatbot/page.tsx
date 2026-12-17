@@ -34,7 +34,17 @@ export default function ChatbotPage() {
 
   const storageKey = user?.studentId ? `sk_chat_session_${user.studentId}` : 'sk_chat_session_guest';
 
+  const createFreshSessionId = () => {
+    const fresh = user?.studentId
+      ? `sk-${user.studentId.toLowerCase()}-${Date.now().toString(36)}`
+      : `sk-guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    localStorage.setItem(storageKey, fresh);
+    setSessionId(fresh);
+    return fresh;
+  };
+
   useEffect(() => {
+    let active = true;
     const sid =
       localStorage.getItem(storageKey) ||
       (user?.studentId ? `sk-${user.studentId.toLowerCase()}-${Date.now()}` : `sk-guest-${Date.now()}`);
@@ -46,10 +56,21 @@ export default function ChatbotPage() {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (r.status === 403 && active) {
+          createFreshSessionId();
+          return { messages: [] };
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((d) => {
+        if (!active) return;
         if (d && Array.isArray(d.messages) && d.messages.length > 0) {
-          setMessages(d.messages);
+          setMessages(
+            d.messages
+              .filter((m: Msg) => m.role === 'user' || m.role === 'assistant')
+              .map((m: Msg) => ({ role: m.role, content: m.content }))
+          );
         } else {
           setMessages([
             {
@@ -61,6 +82,10 @@ export default function ChatbotPage() {
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, user?.studentId]);
 
   useEffect(() => {
@@ -79,20 +104,30 @@ export default function ChatbotPage() {
 
     try {
       const token = localStorage.getItem('sk_token');
-      const res = await fetch(`${SERVICE_URLS.chatbot}/api/chatbot/stream`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          sessionId,
-          message: text,
-          pageContext: '/chatbot',
-        }),
-      });
-      if (!res.ok || !res.body) throw new Error('Stream failed');
+      const postStream = (sid: string) =>
+        fetch(`${SERVICE_URLS.chatbot}/api/chatbot/stream`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            sessionId: sid,
+            message: text,
+            pageContext: '/chatbot',
+          }),
+        });
+
+      let res = await postStream(sessionId);
+      if (res.status === 403) {
+        const freshSid = createFreshSessionId();
+        res = await postStream(freshSid);
+      }
+      if (!res.ok || !res.body) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Service unavailable (${res.status})`);
+      }
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -102,11 +137,17 @@ export default function ChatbotPage() {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
+        const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
-        for (const line of lines) {
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
           if (!line.startsWith('data: ')) continue;
-          const payload = JSON.parse(line.slice(6));
+          let payload: { token?: string; done?: boolean } = {};
+          try {
+            payload = JSON.parse(line.slice(6));
+          } catch {
+            continue;
+          }
           if (payload.token) {
             setMessages((prev) => {
               const copy = [...prev];
@@ -119,12 +160,15 @@ export default function ChatbotPage() {
           }
         }
       }
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : '';
       setMessages((prev) => {
         const copy = [...prev];
         copy[copy.length - 1] = {
           role: 'assistant',
-          content: 'Unable to connect to `chatbot-service` on port 4007. Please verify the service is running.',
+          content: errMsg.includes('Could not reach chatbot-service') || !errMsg
+            ? 'Unable to connect to `chatbot-service` on port 4007. Please verify the service is running.'
+            : `SK AI Mentor error: ${errMsg}`,
         };
         return copy;
       });

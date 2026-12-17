@@ -60,8 +60,17 @@ async function generateNextStudentId(role = 'STUDENT') {
   const year = new Date().getFullYear();
   const code = role === 'ADMIN' ? 'ADM' : 'SKS';
   const prefix = `${code}-${year}-`;
-  const count = await User.countDocuments({ studentId: { $regex: `^${prefix}` } });
-  let serial = count + 1;
+  const latest = await User.findOne({ studentId: { $regex: `^${prefix}\\d+$` } })
+    .sort({ studentId: -1 })
+    .select({ studentId: 1 })
+    .lean();
+  let serial = 1;
+  if (latest?.studentId) {
+    const tail = Number.parseInt(latest.studentId.slice(prefix.length), 10);
+    if (Number.isFinite(tail) && tail >= 1) {
+      serial = tail + 1;
+    }
+  }
   while (true) {
     const candidate = `${prefix}${String(serial).padStart(5, '0')}`;
     const exists = await User.exists({ studentId: candidate });

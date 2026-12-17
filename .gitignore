@@ -6,6 +6,8 @@ node_modules/
 .next/
 **/.next/
 out/
+*.tsbuildinfo
+frontend/tsconfig.tsbuildinfo
 
 # Environment variables & secrets (NEVER commit real credentials)
 .env

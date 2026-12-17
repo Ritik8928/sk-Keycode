@@ -1,7 +1,7 @@
 .wrapper {
-  max-width: 1160px;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 36px 20px 80px;
+  padding: 24px 20px 56px;
 }
 
 .backLink {
@@ -16,25 +16,21 @@
 .heroCard {
   position: relative;
   overflow: hidden;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  padding: 32px;
+  background: #ffffff;
+  color: #0f172a;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --bg-card: #f8fafc;
+  --border: #cbd5e1;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 24px;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 24px;
-  box-shadow: var(--shadow-glow);
-}
-
-.heroTopAccent {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 5px;
-  background: linear-gradient(90deg, var(--p-accent-1, var(--primary)), var(--p-accent-2, var(--secondary)));
+  gap: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
 }
 
 .heroIdentityRow {
@@ -44,35 +40,21 @@
 }
 
 .avatarCircle {
-  width: 74px;
-  height: 74px;
-  border-radius: 20px;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-jakarta), sans-serif;
-  font-size: 1.65rem;
+  font-size: 1.35rem;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: 0.03em;
-  background: linear-gradient(135deg, var(--p-accent-1, var(--primary)), var(--p-accent-2, var(--secondary)));
-  box-shadow: 0 10px 26px rgba(99, 102, 241, 0.28);
-  border: 2px solid rgba(255, 255, 255, 0.16);
-}
-
-.verifiedTag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: rgba(99, 102, 241, 0.14);
-  color: var(--p-accent-1, var(--primary));
-  border: 1px solid rgba(99, 102, 241, 0.3);
-  margin-bottom: 10px;
+  background: #1e3a5f;
+  box-shadow: none;
+  border: 1px solid #cbd5e1;
 }
 
 .idPill {
@@ -92,12 +74,13 @@
 
 .name {
   font-family: var(--font-jakarta), sans-serif;
-  font-size: clamp(1.7rem, 3vw, 2.4rem);
-  font-weight: 800;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 750;
+  color: #0f172a;
 }
 
 .headline {
-  color: var(--p-accent-1, var(--primary));
+  color: #475569;
   font-weight: 600;
   margin-top: 4px;
 }
@@ -129,14 +112,14 @@
 
 .metaBox {
   min-width: 260px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 18px 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  font-size: 0.88rem;
+  gap: 7px;
+  font-size: 0.84rem;
 }
 
 .metaHeader {
@@ -144,7 +127,7 @@
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--p-accent-1, var(--primary));
+  color: #1e3a5f;
   margin-bottom: 2px;
 }
 
@@ -156,10 +139,10 @@
 }
 
 .detailItem {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 15px 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px 14px;
 }
 
 .detailLabel {
@@ -176,10 +159,15 @@
 }
 
 .masteryCard {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 18px 20px;
+  background: #ffffff;
+  color: #0f172a;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --bg-card: #f8fafc;
+  --border: #cbd5e1;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
 }
 
 .masteryHeader {
@@ -203,7 +191,7 @@
 .masteryFill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--p-accent-1, var(--primary)), var(--p-accent-2, var(--secondary)));
+  background: #1e3a5f;
   transition: width 0.5s ease;
 }
 
@@ -215,10 +203,15 @@
 }
 
 .statCard {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 18px;
+  background: #ffffff;
+  color: #0f172a;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --bg-card: #f8fafc;
+  --border: #cbd5e1;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
 }
 
 .statVal {
@@ -233,11 +226,16 @@
 }
 
 .section {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 24px;
-  margin-bottom: 22px;
+  background: #ffffff;
+  color: #0f172a;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --bg-card: #f8fafc;
+  --border: #cbd5e1;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 16px;
 }
 
 .sectionTitle {
@@ -253,12 +251,12 @@
 }
 
 .skillPill {
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: rgba(99, 102, 241, 0.14);
-  border: 1px solid rgba(99, 102, 241, 0.35);
-  color: var(--primary);
-  font-size: 0.84rem;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border: 1px solid #dbe4ee;
+  color: #334155;
+  font-size: 0.82rem;
   font-weight: 600;
 }
 
@@ -269,10 +267,10 @@
 }
 
 .projectCard {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 18px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -300,10 +298,10 @@
 }
 
 .primaryBtn {
-  padding: 11px 20px;
-  border-radius: 10px;
+  padding: 8px 12px;
+  border-radius: 7px;
   border: none;
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
+  background: #1e3a5f;
   color: #fff;
   font-weight: 700;
   cursor: pointer;

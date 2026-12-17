@@ -10,69 +10,111 @@ services:
       - sk_mongo_data:/data/db
 
   auth-service:
-    build: ./backend/auth-service
+    build:
+      context: ./backend
+      dockerfile: auth-service/Dockerfile
     container_name: sk-auth-service
+    depends_on:
+      - mongo
     ports:
       - '4001:4001'
     environment:
       - PORT=4001
-      - DATABASE_URL=file:./auth.sqlite
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
       - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
-      - CORS_ORIGIN=http://localhost:3000
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   notes-service:
-    build: ./backend/notes-service
+    build:
+      context: ./backend
+      dockerfile: notes-service/Dockerfile
     container_name: sk-notes-service
+    depends_on:
+      - mongo
     ports:
       - '4002:4002'
     environment:
       - PORT=4002
-      - DATABASE_URL=file:./notes.sqlite
-      - CORS_ORIGIN=http://localhost:3000
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   editor-service:
-    build: ./backend/editor-service
+    build:
+      context: ./backend
+      dockerfile: editor-service/Dockerfile
     container_name: sk-editor-service
+    depends_on:
+      - mongo
     ports:
       - '4003:4003'
     environment:
       - PORT=4003
-      - DATABASE_URL=file:./editor.sqlite
-      - CORS_ORIGIN=http://localhost:3000
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   progress-service:
-    build: ./backend/progress-service
+    build:
+      context: ./backend
+      dockerfile: progress-service/Dockerfile
     container_name: sk-progress-service
+    depends_on:
+      - mongo
     ports:
       - '4004:4004'
     environment:
       - PORT=4004
-      - DATABASE_URL=file:./progress.sqlite
-      - CORS_ORIGIN=http://localhost:3000
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   practice-service:
-    build: ./backend/practice-service
+    build:
+      context: ./backend
+      dockerfile: practice-service/Dockerfile
     container_name: sk-practice-service
+    depends_on:
+      - mongo
     ports:
       - '4005:4005'
     environment:
       - PORT=4005
-      - DATABASE_URL=file:./practice.sqlite
-      - CORS_ORIGIN=http://localhost:3000
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   contact-service:
-    build: ./backend/contact-service
+    build:
+      context: ./backend
+      dockerfile: contact-service/Dockerfile
     container_name: sk-contact-service
+    depends_on:
+      - mongo
     ports:
       - '4006:4006'
     environment:
       - PORT=4006
-      - DATABASE_URL=file:./contact.sqlite
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
       - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
-      - CORS_ORIGIN=http://localhost:3000
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   chatbot-service:
-    build: ./backend/chatbot-service
+    build:
+      context: ./backend
+      dockerfile: chatbot-service/Dockerfile
     container_name: sk-chatbot-service
     depends_on:
       - mongo
@@ -80,21 +122,30 @@ services:
       - '4007:4007'
     environment:
       - PORT=4007
-      - MONGODB_URI=mongodb://mongo:27017/skchat
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - GROQ_MODEL=llama-3.3-70b-versatile
-      - CORS_ORIGIN=http://localhost:3000
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   admission-service:
-    build: ./backend/admission-service
+    build:
+      context: ./backend
+      dockerfile: admission-service/Dockerfile
     container_name: sk-admission-service
+    depends_on:
+      - mongo
     ports:
       - '4008:4008'
     environment:
       - PORT=4008
-      - DATABASE_URL=file:./admission.sqlite
+      - NODE_ENV=${NODE_ENV:-production}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/sk_keycode_prod}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
       - JWT_SECRET=${JWT_SECRET:-sk-classes-super-secret-jwt-key-2026}
-      - CORS_ORIGIN=http://localhost:3000
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
 
   frontend:
     build: ./frontend
@@ -111,19 +162,28 @@ services:
     ports:
       - '3000:3000'
     environment:
-      - NEXT_PUBLIC_WHATSAPP_NUMBER=${NEXT_PUBLIC_WHATSAPP_NUMBER:-919876543210}
+      - SESSION_SECRET=${SESSION_SECRET:-sk-classes-super-secret-jwt-key-2026}
+      - NEXT_PUBLIC_WHATSAPP_NUMBER=${NEXT_PUBLIC_WHATSAPP_NUMBER:-919820214679}
       - NEXT_PUBLIC_INSTITUTE_NAME=${NEXT_PUBLIC_INSTITUTE_NAME:-SK Classes}
-      - NEXT_PUBLIC_INSTITUTE_ADDRESS=${NEXT_PUBLIC_INSTITUTE_ADDRESS:-2nd Floor, Vidya Bhavan Complex, Station Road, Pune - 411001}
-      - NEXT_PUBLIC_INSTITUTE_PHONE=${NEXT_PUBLIC_INSTITUTE_PHONE:-+91 98765 43210}
-      - NEXT_PUBLIC_INSTITUTE_EMAIL=${NEXT_PUBLIC_INSTITUTE_EMAIL:-info@skclasses.com}
-      - NEXT_PUBLIC_AUTH_SERVICE_URL=http://localhost:4001
-      - NEXT_PUBLIC_NOTES_SERVICE_URL=http://localhost:4002
-      - NEXT_PUBLIC_EDITOR_SERVICE_URL=http://localhost:4003
-      - NEXT_PUBLIC_PROGRESS_SERVICE_URL=http://localhost:4004
-      - NEXT_PUBLIC_PRACTICE_SERVICE_URL=http://localhost:4005
-      - NEXT_PUBLIC_CONTACT_SERVICE_URL=http://localhost:4006
-      - NEXT_PUBLIC_CHATBOT_SERVICE_URL=http://localhost:4007
-      - NEXT_PUBLIC_ADMISSION_SERVICE_URL=http://localhost:4008
+      - NEXT_PUBLIC_INSTITUTE_ADDRESS=${NEXT_PUBLIC_INSTITUTE_ADDRESS:-Patel Mohalla, Near Jama Masjid, Panvel, Navi Mumbai, 410206, India}
+      - NEXT_PUBLIC_INSTITUTE_PHONE=${NEXT_PUBLIC_INSTITUTE_PHONE:-+91 98202 14679}
+      - NEXT_PUBLIC_INSTITUTE_EMAIL=${NEXT_PUBLIC_INSTITUTE_EMAIL:-skclassess1@gmail.com}
+      - AUTH_SERVICE_INTERNAL_URL=http://auth-service:4001
+      - NOTES_SERVICE_INTERNAL_URL=http://notes-service:4002
+      - EDITOR_SERVICE_INTERNAL_URL=http://editor-service:4003
+      - PROGRESS_SERVICE_INTERNAL_URL=http://progress-service:4004
+      - PRACTICE_SERVICE_INTERNAL_URL=http://practice-service:4005
+      - CONTACT_SERVICE_INTERNAL_URL=http://contact-service:4006
+      - CHATBOT_SERVICE_INTERNAL_URL=http://chatbot-service:4007
+      - ADMISSION_SERVICE_INTERNAL_URL=http://admission-service:4008
+      - NEXT_PUBLIC_AUTH_SERVICE_URL=/svc/auth
+      - NEXT_PUBLIC_NOTES_SERVICE_URL=/svc/notes
+      - NEXT_PUBLIC_EDITOR_SERVICE_URL=/svc/editor
+      - NEXT_PUBLIC_PROGRESS_SERVICE_URL=/svc/progress
+      - NEXT_PUBLIC_PRACTICE_SERVICE_URL=/svc/practice
+      - NEXT_PUBLIC_CONTACT_SERVICE_URL=/svc/contact
+      - NEXT_PUBLIC_CHATBOT_SERVICE_URL=/svc/chatbot
+      - NEXT_PUBLIC_ADMISSION_SERVICE_URL=/svc/admission
 
 volumes:
   sk_mongo_data:

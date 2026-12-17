@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import { Eye, EyeOff, KeyRound, Mail } from 'lucide-react';
 import { SERVICE_URLS } from '@/lib/api';
 import { useAuthStore } from '@/hooks/useAuthStore';
-import GoogleAuthButton from '@/components/GoogleAuthButton/GoogleAuthButton';
 import AuthWavePanel, { AuthBackdropSvg } from '@/components/AuthArtwork/AuthArtwork';
 import styles from './page.module.css';
 
@@ -29,13 +28,14 @@ export default function RegisterPage() {
   const router = useRouter();
   const setAuth = useAuthStore((s) => s.setAuth);
   const [step, setStep] = useState<'details' | 'otp'>('details');
-  const [name, setName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [middleName, setMiddleName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [dob, setDob] = useState('');
+  const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [course, setCourse] = useState('Full Stack');
-  const [batchTiming, setBatchTiming] = useState('Evening');
-  const [city, setCity] = useState('');
   const [otp, setOtp] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [emailNote, setEmailNote] = useState('');
@@ -52,13 +52,24 @@ export default function RegisterPage() {
 
   async function handleSendSignupOtp(e?: React.FormEvent) {
     if (e) e.preventDefault();
+    const name = [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' ');
     setLoading(true);
     setEmailNote('');
     try {
       const res = await fetch(`${SERVICE_URLS.auth}/api/auth/register/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, course, batchTiming, city }),
+        body: JSON.stringify({
+          name,
+          email,
+          password,
+          dob,
+          phone: mobile,
+          whatsapp: mobile,
+          course: 'Full Stack',
+          batchTiming: 'Evening',
+          city: '',
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not send verification OTP');
@@ -84,6 +95,7 @@ export default function RegisterPage() {
       toast.error('Please enter the 6-digit verification OTP sent to your email.');
       return;
     }
+    const name = [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' ');
     setLoading(true);
     try {
       const res = await fetch(`${SERVICE_URLS.auth}/api/auth/register/verify-otp`, {
@@ -94,9 +106,12 @@ export default function RegisterPage() {
           name,
           email,
           password,
-          course,
-          batchTiming,
-          city,
+          dob,
+          phone: mobile,
+          whatsapp: mobile,
+          course: 'Full Stack',
+          batchTiming: 'Evening',
+          city: '',
           otp: otp.trim(),
         }),
       });
@@ -148,23 +163,69 @@ export default function RegisterPage() {
                 <>
                   <h1 className={styles.title}>Create Account</h1>
                   <p className={styles.subtitle}>
-                    We&apos;ll send a 6-digit OTP to verify your email, or sign up with Google
+                    We&apos;ll send a 6-digit OTP to verify your email
                   </p>
 
                   <form className={styles.form} onSubmit={handleSendSignupOtp}>
-                    <div className={`${styles.field} ${styles.fullSpan}`}>
-                      <label htmlFor="reg-name" className={styles.label}>
-                        Full Name
+                    <div className={styles.field}>
+                      <label htmlFor="reg-first-name" className={styles.label}>
+                        First Name
                       </label>
                       <input
-                        id="reg-name"
-                        name="name"
+                        id="reg-first-name"
+                        name="firstName"
                         required
                         autoComplete="name"
                         className={styles.input}
-                        placeholder="Enter your full name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
+                        placeholder="First name"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="reg-middle-name" className={styles.label}>
+                        Middle Name <span className={styles.optionalLabel}>(Optional)</span>
+                      </label>
+                      <input
+                        id="reg-middle-name"
+                        name="middleName"
+                        autoComplete="additional-name"
+                        className={styles.input}
+                        placeholder="Middle name"
+                        value={middleName}
+                        onChange={(e) => setMiddleName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="reg-last-name" className={styles.label}>
+                        Last Name
+                      </label>
+                      <input
+                        id="reg-last-name"
+                        name="lastName"
+                        required
+                        autoComplete="family-name"
+                        className={styles.input}
+                        placeholder="Last name"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="reg-dob" className={styles.label}>
+                        Date of Birth
+                      </label>
+                      <input
+                        id="reg-dob"
+                        name="dob"
+                        type="date"
+                        required
+                        className={styles.input}
+                        value={dob}
+                        onChange={(e) => setDob(e.target.value)}
                       />
                     </div>
 
@@ -185,59 +246,27 @@ export default function RegisterPage() {
                       />
                     </div>
 
-                    <div className={styles.field}>
-                      <label htmlFor="reg-course" className={styles.label}>
-                        Primary Track
-                      </label>
-                      <select
-                        id="reg-course"
-                        name="course"
-                        className={styles.select}
-                        value={course}
-                        onChange={(e) => setCourse(e.target.value)}
-                      >
-                        <option value="Full Stack">Full Stack</option>
-                        <option value="DSA">DSA &amp; Algorithms</option>
-                        <option value="Java">Java</option>
-                        <option value="Python">Python</option>
-                        <option value="C++">C / C++</option>
-                        <option value="Machine Learning">Machine Learning</option>
-                      </select>
-                    </div>
-
-                    <div className={styles.field}>
-                      <label htmlFor="reg-batch" className={styles.label}>
-                        Preferred Batch
-                      </label>
-                      <select
-                        id="reg-batch"
-                        name="batchTiming"
-                        className={styles.select}
-                        value={batchTiming}
-                        onChange={(e) => setBatchTiming(e.target.value)}
-                      >
-                        <option value="Morning">Morning</option>
-                        <option value="Afternoon">Afternoon</option>
-                        <option value="Evening">Evening</option>
-                        <option value="Weekend">Weekend</option>
-                      </select>
-                    </div>
-
-                    <div className={styles.field}>
-                      <label htmlFor="reg-city" className={styles.label}>
-                        City (Optional)
+                    <div className={`${styles.field} ${styles.fullSpan}`}>
+                      <label htmlFor="reg-mobile" className={styles.label}>
+                        Mobile Number
                       </label>
                       <input
-                        id="reg-city"
-                        name="city"
+                        id="reg-mobile"
+                        name="mobile"
+                        type="tel"
+                        inputMode="numeric"
+                        pattern="[0-9]{10}"
+                        maxLength={10}
+                        required
+                        autoComplete="tel"
                         className={styles.input}
-                        placeholder="e.g. Navi Mumbai"
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="10-digit mobile number"
+                        value={mobile}
+                        onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
                       />
                     </div>
 
-                    <div className={styles.field}>
+                    <div className={`${styles.field} ${styles.fullSpan}`}>
                       <label htmlFor="reg-password" className={styles.label}>
                         Password
                       </label>
@@ -284,13 +313,6 @@ export default function RegisterPage() {
                         <Mail size={16} />
                         {loading ? 'Sending Verification OTP...' : 'Sign Up & Verify Email'}
                       </button>
-                      <GoogleAuthButton
-                        mode="register"
-                        course={course}
-                        batchTiming={batchTiming}
-                        city={city}
-                        label="Sign Up with Google"
-                      />
                     </div>
                   </form>
                 </>

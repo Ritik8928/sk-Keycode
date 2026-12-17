@@ -1,9 +1,11 @@
 FROM node:20-alpine
 WORKDIR /app
-COPY package*.json ./
-RUN npm install --production
-COPY prisma ./prisma
-RUN npx prisma generate
-COPY src ./src
+COPY shared/package*.json ./shared/
+RUN cd shared && npm install --production
+COPY shared ./shared
+COPY practice-service/package*.json ./practice-service/
+RUN cd practice-service && npm install --production && npm install --no-save skulpt
+COPY practice-service/src ./practice-service/src
+WORKDIR /app/practice-service
 EXPOSE 4005
-CMD ["sh", "-c", "npx prisma db push && node prisma/seed.js && node src/index.js"]
+CMD ["node", "src/index.js"]

@@ -1,9 +1,11 @@
 FROM node:20-alpine
 WORKDIR /app
-COPY package*.json ./
-RUN npm install --production
-COPY prisma ./prisma
-RUN npx prisma generate
-COPY src ./src
+COPY shared/package*.json ./shared/
+RUN cd shared && npm install --production
+COPY shared ./shared
+COPY auth-service/package*.json ./auth-service/
+RUN cd auth-service && npm install --production
+COPY auth-service/src ./auth-service/src
+WORKDIR /app/auth-service
 EXPOSE 4001
-CMD ["sh", "-c", "npx prisma db push && node prisma/seed.js && node src/index.js"]
+CMD ["node", "src/index.js"]
