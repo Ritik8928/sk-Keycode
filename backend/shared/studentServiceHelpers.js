@@ -5,6 +5,7 @@ const {
   Project,
   StudentProgress,
   Course,
+  AdmissionApplication,
 } = require('./models');
 
 const DEFAULT_COURSES = [
@@ -79,50 +80,82 @@ async function generateNextStudentId(role = 'STUDENT') {
   }
 }
 
-function buildComposedUser(user, profile, portfolio, projects = [], progress = null) {
+const AUTO_HEADLINE_RE = /^.+ Student @ SK Classes$/;
+const AUTO_BIO_RE = /^(Verified via Google Auth • )?Learning .+ at SK Classes — Key of Success\.$/;
+
+function cleanAutoText(val, pattern) {
+  const s = String(val || '').trim();
+  if (!s || pattern.test(s)) return '';
+  return s;
+}
+
+function buildComposedUser(user, profile, portfolio, projects = [], progress = null, admission = null) {
   if (!user) return null;
   const userId = user._id.toString();
   const contactInfo = portfolio?.contactInfo || {};
+
+  // Only treat StudentProfile course/batch as explicit if linked to an admission or customized away from legacy defaults
+  const hasExplicitProfile = Boolean(profile?.applicationId);
+  const rawProfileCourse = profile?.course || null;
+  const rawProfileBatch = profile?.batchTiming || null;
+  const legacyDefaultCourse = !hasExplicitProfile && rawProfileCourse === 'Full Stack' && rawProfileBatch === 'Evening';
+
+  const resolvedApplicationId = profile?.applicationId || admission?.applicationId || null;
+  const resolvedCourse =
+    (legacyDefaultCourse ? admission?.course : rawProfileCourse) || admission?.course || null;
+  const resolvedBatch =
+    (legacyDefaultCourse ? admission?.batchTiming : rawProfileBatch) || admission?.batchTiming || null;
+  const resolvedEducation = profile?.education || admission?.education || null;
+  const resolvedDob =
+    profile?.dob || (admission?.dob ? new Date(admission.dob).toISOString().slice(0, 10) : null);
+  const resolvedPhone = profile?.phone || contactInfo.phone || admission?.mobile || null;
+  const resolvedWhatsapp = profile?.whatsapp || contactInfo.whatsapp || admission?.whatsapp || resolvedPhone || null;
+  const resolvedCity = profile?.city || contactInfo.city || admission?.city || null;
+  const resolvedState = profile?.state || contactInfo.state || admission?.state || null;
+
+  const cleanedHeadline = cleanAutoText(portfolio?.headline, AUTO_HEADLINE_RE);
+  const cleanedBio = cleanAutoText(portfolio?.portfolioDescription, AUTO_BIO_RE);
+
+  const rawSkills = Array.isArray(portfolio?.skills) ? portfolio.skills : [];
+  const rawLangs = Array.isArray(portfolio?.programmingLanguages) ? portfolio.programmingLanguages : [];
+  const isLegacySkillDefault =
+    !hasExplicitProfile && rawSkills.length === 1 && rawSkills[0] === 'Full Stack' && resolvedCourse !== 'Full Stack';
+  const isLegacyLangDefault =
+    !hasExplicitProfile && rawLangs.length === 1 && rawLangs[0] === 'Full Stack' && resolvedCourse !== 'Full Stack';
 
   return {
     id: userId,
     userId,
     studentId: user.studentId,
     adminUserId: user.adminUserId || null,
-    applicationId: profile?.applicationId || null,
+    applicationId: resolvedApplicationId,
     name: user.name,
-    fatherName: profile?.fatherName || null,
-    motherName: profile?.motherName || null,
-    dob: profile?.dob || null,
-    gender: profile?.gender || null,
+    fatherName: profile?.fatherName || admission?.fatherName || null,
+    motherName: profile?.motherName || admission?.motherName || null,
+    dob: resolvedDob,
+    gender: profile?.gender || admission?.gender || null,
     email: user.email,
     role: user.role,
     status: user.status,
     authProvider: user.authProvider || 'local',
     hasPassword: user.hasPassword !== false,
-    course: profile?.course || 'Full Stack',
-    batchTiming: profile?.batchTiming || 'Evening',
-    education: profile?.education || null,
-    phone: profile?.phone || contactInfo.phone || null,
-    whatsapp: profile?.whatsapp || contactInfo.whatsapp || null,
-    address: profile?.address || null,
-    city: profile?.city || contactInfo.city || null,
-    state: profile?.state || contactInfo.state || null,
-    pincode: profile?.pincode || null,
-    source: profile?.source || null,
-    admissionMessage: profile?.admissionMessage || null,
+    course: resolvedCourse,
+    batchTiming: resolvedBatch,
+    education: resolvedEducation,
+    phone: resolvedPhone,
+    whatsapp: resolvedWhatsapp,
+    address: profile?.address || admission?.address || null,
+    city: resolvedCity,
+    state: resolvedState,
+    pincode: profile?.pincode || admission?.pincode || null,
+    source: profile?.source || admission?.source || null,
+    admissionMessage: profile?.admissionMessage || admission?.message || null,
     profilePhoto: portfolio?.profilePhoto || '',
-    headline: portfolio?.headline || `${profile?.course || 'Full Stack'} Student @ SK Classes`,
-    bio:
-      portfolio?.portfolioDescription ||
-      `Learning ${profile?.course || 'Full Stack'} at SK Classes — Key of Success.`,
-    portfolioDescription:
-      portfolio?.portfolioDescription ||
-      `Learning ${profile?.course || 'Full Stack'} at SK Classes — Key of Success.`,
-    skills: Array.isArray(portfolio?.skills) ? portfolio.skills : [],
-    programmingLanguages: Array.isArray(portfolio?.programmingLanguages)
-      ? portfolio.programmingLanguages
-      : [],
+    headline: cleanedHeadline,
+    bio: cleanedBio,
+    portfolioDescription: cleanedBio,
+    skills: isLegacySkillDefault ? [] : rawSkills,
+    programmingLanguages: isLegacyLangDefault ? [] : rawLangs,
     certificates: Array.isArray(portfolio?.certificates)
       ? portfolio.certificates.map((c) => ({
           id: c._id ? c._id.toString() : undefined,
@@ -146,10 +179,10 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
         }))
       : [],
     contactInfo: {
-      phone: contactInfo.phone || profile?.phone || '',
-      whatsapp: contactInfo.whatsapp || profile?.whatsapp || '',
-      city: contactInfo.city || profile?.city || '',
-      state: contactInfo.state || profile?.state || '',
+      phone: contactInfo.phone || resolvedPhone || '',
+      whatsapp: contactInfo.whatsapp || resolvedWhatsapp || '',
+      city: contactInfo.city || resolvedCity || '',
+      state: contactInfo.state || resolvedState || '',
       githubUrl: contactInfo.githubUrl || '',
       linkedinUrl: contactInfo.linkedinUrl || '',
       websiteUrl: contactInfo.websiteUrl || '',
@@ -181,6 +214,19 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
   };
 }
 
+async function findMatchingAdmissionForUser(user, profile) {
+  if (!user) return null;
+  if (profile?.applicationId) {
+    const exact = await AdmissionApplication.findOne({ applicationId: profile.applicationId }).lean();
+    if (exact) return exact;
+  }
+  return AdmissionApplication.findOne({
+    $or: [{ submittedByUserId: user._id }, { email: user.email }],
+  })
+    .sort({ status: 1, submittedAt: -1 })
+    .lean();
+}
+
 async function loadFullUserByObjectId(userObjId) {
   const [user, profile, portfolio, projects, progress] = await Promise.all([
     User.findById(userObjId).lean(),
@@ -189,7 +235,8 @@ async function loadFullUserByObjectId(userObjId) {
     Project.find({ userId: userObjId }).sort({ createdAt: -1 }).lean(),
     StudentProgress.findOne({ userId: userObjId }).lean(),
   ]);
-  return buildComposedUser(user, profile, portfolio, projects, progress);
+  const admission = await findMatchingAdmissionForUser(user, profile);
+  return buildComposedUser(user, profile, portfolio, projects, progress, admission);
 }
 
 /**
@@ -197,8 +244,8 @@ async function loadFullUserByObjectId(userObjId) {
  * for every User without overwriting already customized values.
  */
 async function ensureCompanionDocs(user, extra = {}) {
-  const chosenCourse = extra.course || 'Full Stack';
-  const batchTiming = extra.batchTiming || 'Evening';
+  const chosenCourse = extra.course || null;
+  const batchTiming = extra.batchTiming || null;
 
   await StudentProfile.updateOne(
     { userId: user._id },
@@ -247,18 +294,17 @@ async function ensureCompanionDocs(user, extra = {}) {
           linkedinUrl: extra.linkedinUrl || '',
           websiteUrl: extra.websiteUrl || '',
         },
-        headline: extra.headline || `${chosenCourse} Student @ SK Classes`,
-        portfolioDescription:
-          extra.bio || `Learning ${chosenCourse} at SK Classes — Key of Success.`,
-        skills: Array.isArray(extra.skills) ? extra.skills : [chosenCourse],
+        headline: extra.headline || '',
+        portfolioDescription: extra.bio || '',
+        skills: Array.isArray(extra.skills) ? extra.skills : [],
         programmingLanguages: Array.isArray(extra.programmingLanguages)
           ? extra.programmingLanguages
-          : [chosenCourse],
+          : [],
         certificates: Array.isArray(extra.certificates) ? extra.certificates : [],
         educationDetails: Array.isArray(extra.educationDetails)
           ? extra.educationDetails
           : extra.education
-          ? [{ degree: extra.education, institution: 'SK Classes', year: '', grade: '' }]
+          ? [{ degree: extra.education, institution: '', year: '', grade: '' }]
           : [],
         isPublic: false,
       },

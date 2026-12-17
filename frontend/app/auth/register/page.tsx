@@ -66,8 +66,6 @@ export default function RegisterPage() {
           dob,
           phone: mobile,
           whatsapp: mobile,
-          course: 'Full Stack',
-          batchTiming: 'Evening',
           city: '',
         }),
       });
@@ -109,8 +107,6 @@ export default function RegisterPage() {
           dob,
           phone: mobile,
           whatsapp: mobile,
-          course: 'Full Stack',
-          batchTiming: 'Evening',
           city: '',
           otp: otp.trim(),
         }),

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, type CSSProperties } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
@@ -9,6 +9,7 @@ import {
   Code2,
   Edit3,
   ExternalLink,
+  FolderGit2,
   Github,
   Globe,
   GraduationCap,
@@ -17,6 +18,7 @@ import {
   Plus,
   Save,
   Trash2,
+  User,
 } from 'lucide-react';
 import { SERVICE_URLS, apiFetch } from '@/lib/api';
 import {
@@ -76,6 +78,7 @@ export default function PersonalPortfolioPage({
   // Toggle Admin Edit vs Student Portfolio Edit
   const [editing, setEditing] = useState(false);
   const [editingSelf, setEditingSelf] = useState(false);
+  const [showAddProject, setShowAddProject] = useState(false);
 
   // Student self-editable portfolio state
   const [selfForm, setSelfForm] = useState({
@@ -193,11 +196,17 @@ export default function PersonalPortfolioPage({
     });
   }, []);
 
+  const currentUserId = user?.id;
+
   const loadPortfolio = useCallback(async () => {
-    if (!user) {
+    const activeUser = useAuthStore.getState().user;
+    if (!activeUser) {
       setLoading(false);
       setError('Please sign in with your Student ID or Admin account to view this portfolio.');
       return;
+    }
+    if (activeUser.studentId && activeUser.studentId.toUpperCase() === params.studentId.toUpperCase()) {
+      setPortfolio((prev) => prev || activeUser);
     }
     setLoading(true);
     setError('');
@@ -208,6 +217,13 @@ export default function PersonalPortfolioPage({
       const p = data.portfolio;
       setPortfolio(p);
       hydrateForms(p);
+      if (
+        activeUser.studentId &&
+        p.studentId &&
+        activeUser.studentId.toUpperCase() === p.studentId.toUpperCase()
+      ) {
+        updateUser(p);
+      }
 
       apiFetch<{ stats?: typeof stats; challengeCertificate?: ChallengeCertificateData | null }>(
         `${SERVICE_URLS.progress}/api/progress/${encodeURIComponent(p.id)}`
@@ -240,7 +256,7 @@ export default function PersonalPortfolioPage({
     } finally {
       setLoading(false);
     }
-  }, [params.studentId, user, hydrateForms]);
+  }, [params.studentId, currentUserId, hydrateForms, updateUser]);
 
   useEffect(() => {
     loadPortfolio();
@@ -362,6 +378,7 @@ export default function PersonalPortfolioPage({
       setProjTech('');
       setProjRepo('');
       setProjLive('');
+      setShowAddProject(false);
       toast.success('Project added to portfolio!');
       loadPortfolio();
     } catch (err) {
@@ -416,9 +433,12 @@ export default function PersonalPortfolioPage({
   if (loading) {
     return (
       <div className={styles.wrapper}>
-        <Skeleton height={180} />
-        <div style={{ marginTop: 20 }}>
-          <Skeleton height={160} />
+        <Skeleton height={160} />
+        <div style={{ marginTop: 14 }}>
+          <Skeleton height={80} />
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <Skeleton height={200} />
         </div>
       </div>
     );
@@ -427,19 +447,21 @@ export default function PersonalPortfolioPage({
   if (error || !portfolio) {
     return (
       <div className={styles.wrapper}>
-        <Link href={isAdmin ? '/admin' : '/'} className={styles.backLink}>
-          <ArrowLeft size={16} /> {isAdmin ? 'Back to Admin Panel' : 'Back to Home'}
-        </Link>
+        <div className={styles.topBar}>
+          <Link href={isAdmin ? '/admin' : '/'} className={styles.backLink}>
+            <ArrowLeft size={15} /> {isAdmin ? 'Back to Admin Panel' : 'Back to Home'}
+          </Link>
+        </div>
         <div className={styles.section}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--danger)', fontWeight: 700, marginBottom: 8 }}>
-            <Lock size={18} /> Private Portfolio Access Restricted
+          <div className={styles.accessRestrictedHeader}>
+            <Lock size={16} /> Private Portfolio Access Restricted
           </div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Access Denied</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: 8 }}>
+          <h1 className={styles.name}>Access Denied</h1>
+          <p className={styles.bio}>
             {error || `You do not have permission to view portfolio ${params.studentId}.`}
           </p>
           {!user && (
-            <div style={{ marginTop: 16 }}>
+            <div className={styles.actionsRow}>
               <Link href="/auth/login" className={styles.primaryBtn}>
                 Sign In with Student ID or Admin Account
               </Link>
@@ -453,31 +475,41 @@ export default function PersonalPortfolioPage({
   const initials = getInitials(portfolio.name || 'Student');
   const notesPct = Math.min(100, Math.round((stats.totalNotesRead / 397) * 100));
   const solvedPct = Math.min(100, Math.round((stats.totalSolved / 100) * 100));
-  const themeStyle = {
-    '--p-accent-1': '#1e3a5f',
-    '--p-accent-2': '#334155',
-  } as CSSProperties;
 
   const safeProfilePhoto = safeImageSrc(portfolio.profilePhoto);
   const safeGithubUrl = safeHttpUrl(portfolio.contactInfo?.githubUrl || portfolio.githubUrl);
   const safeLinkedinUrl = safeHttpUrl(portfolio.contactInfo?.linkedinUrl || portfolio.linkedinUrl);
   const safeWebsiteUrl = safeHttpUrl(portfolio.contactInfo?.websiteUrl || portfolio.websiteUrl);
+  const phoneNumber = portfolio.contactInfo?.phone || portfolio.phone;
+  const whatsappNumber = portfolio.contactInfo?.whatsapp || portfolio.whatsapp;
+  const addressText =
+    [portfolio.address, portfolio.city, portfolio.state, portfolio.pincode].filter(Boolean).join(', ') ||
+    'Not specified';
+  const accountStatus = (portfolio.status || 'ACTIVE').toUpperCase();
 
   return (
-    <div className={styles.wrapper} style={themeStyle}>
-      <Link href={isAdmin ? '/admin' : '/'} className={styles.backLink}>
-        <ArrowLeft size={16} /> {isAdmin ? 'Back to Admin Panel' : 'Back to Home'}
-      </Link>
+    <div className={styles.wrapper}>
+      <div className={styles.topBar}>
+        <Link href={isAdmin ? '/admin' : '/'} className={styles.backLink}>
+          <ArrowLeft size={15} /> {isAdmin ? 'Back to Admin Panel' : 'Back to Home'}
+        </Link>
+        <span className={styles.statusBadge}>
+          <span
+            className={`${styles.statusDot} ${accountStatus !== 'ACTIVE' ? styles.statusDotMuted : ''}`}
+          />
+          {portfolio.studentId} &bull; {accountStatus}
+        </span>
+      </div>
 
-      <div className={styles.heroCard}>
-        <div style={{ flex: '1 1 420px' }}>
+      {/* Compact Profile Header */}
+      <section className={styles.heroCard}>
+        <div className={styles.heroMain}>
           <div className={styles.heroIdentityRow}>
             {safeProfilePhoto ? (
               <img
                 src={safeProfilePhoto}
                 alt={`${portfolio.name} profile photo`}
                 className={styles.avatarCircle}
-                style={{ objectFit: 'cover' }}
               />
             ) : (
               <div className={styles.avatarCircle} aria-hidden="true">
@@ -486,16 +518,21 @@ export default function PersonalPortfolioPage({
             )}
             <div>
               <h1 className={styles.name}>{portfolio.name}</h1>
-              <div className={styles.headline}>
-                {portfolio.headline || `${portfolio.course || 'Coding'} Scholar @ SK Classes`}
-              </div>
+              {portfolio.headline ? (
+                <div className={styles.headline}>{portfolio.headline}</div>
+              ) : (
+                <div className={styles.headline}>{portfolio.email}</div>
+              )}
             </div>
           </div>
-          <p className={styles.bio}>
-            {portfolio.portfolioDescription || portfolio.bio || 'Official SK Classes Student Record & Portfolio.'}
-          </p>
 
-          <div className={styles.socials}>
+          {(portfolio.portfolioDescription || portfolio.bio) && (
+            <p className={styles.bio}>
+              {portfolio.portfolioDescription || portfolio.bio}
+            </p>
+          )}
+
+          <div className={styles.actionsRow}>
             {safeGithubUrl && (
               <a
                 href={safeGithubUrl}
@@ -503,7 +540,7 @@ export default function PersonalPortfolioPage({
                 rel="noopener noreferrer"
                 className={styles.socialBtn}
               >
-                <Github size={15} /> GitHub
+                <Github size={14} /> GitHub
               </a>
             )}
             {safeLinkedinUrl && (
@@ -513,7 +550,7 @@ export default function PersonalPortfolioPage({
                 rel="noopener noreferrer"
                 className={styles.socialBtn}
               >
-                <Linkedin size={15} /> LinkedIn
+                <Linkedin size={14} /> LinkedIn
               </a>
             )}
             {safeWebsiteUrl && (
@@ -523,41 +560,74 @@ export default function PersonalPortfolioPage({
                 rel="noopener noreferrer"
                 className={styles.socialBtn}
               >
-                <Globe size={15} /> Website
+                <Globe size={14} /> Website
               </a>
             )}
             {isOwner && !isAdmin && (
-              <button className={styles.primaryBtn} onClick={() => setEditingSelf((v) => !v)}>
-                <Edit3 size={15} /> {editingSelf ? 'Close Portfolio Editor' : 'Edit My Portfolio'}
+              <button
+                type="button"
+                className={editingSelf ? styles.secondaryBtn : styles.primaryBtn}
+                onClick={() => setEditingSelf((v) => !v)}
+              >
+                <Edit3 size={14} /> {editingSelf ? 'Close Editor' : 'Edit Profile'}
               </button>
             )}
             {isAdmin && (
-              <button className={styles.primaryBtn} onClick={() => setEditing((v) => !v)}>
-                {editing ? 'Close Admin Editor' : 'Edit Student Details (Admin)'}
+              <button
+                type="button"
+                className={editing ? styles.secondaryBtn : styles.primaryBtn}
+                onClick={() => setEditing((v) => !v)}
+              >
+                <Edit3 size={14} /> {editing ? 'Close Admin Editor' : 'Edit Student Record'}
               </button>
             )}
           </div>
         </div>
 
-        <div className={styles.metaBox}>
+        <aside className={styles.metaBox} aria-label="SK Classes Credential">
           <div className={styles.metaHeader}>SK Classes Credential</div>
-          <div><strong>Student ID:</strong> <span style={{ fontFamily: 'var(--font-mono), monospace' }}>{portfolio.studentId}</span></div>
-          <div><strong>Admission ID:</strong> {portfolio.applicationId || 'Direct Enrollment'}</div>
-          <div><strong>Course:</strong> {portfolio.course || 'Full Stack'}</div>
-          <div><strong>Batch:</strong> {portfolio.batchTiming || 'Evening'}</div>
-          <div><strong>Education:</strong> {portfolio.education || 'N/A'}</div>
-          <div><strong>Status:</strong> {portfolio.status || 'ACTIVE'}</div>
-        </div>
-      </div>
+          <div className={styles.metaGrid}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaKey}>Student ID</span>
+              <span className={`${styles.metaVal} ${styles.mono}`}>{portfolio.studentId}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaKey}>Admission ID</span>
+              <span className={styles.metaVal}>{portfolio.applicationId || '—'}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaKey}>Course</span>
+              <span className={styles.metaVal}>{portfolio.course || '—'}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaKey}>Batch</span>
+              <span className={styles.metaVal}>{portfolio.batchTiming || '—'}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaKey}>Education</span>
+              <span className={styles.metaVal}>{portfolio.education || '—'}</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaKey}>Status</span>
+              <span className={styles.metaVal}>{accountStatus}</span>
+            </div>
+          </div>
+        </aside>
+      </section>
 
-      {/* Student Self Portfolio Editor (Strictly scoped to own userId on backend) */}
+      {/* Student Self Portfolio Editor */}
       {isOwner && !isAdmin && editingSelf && (
-        <div className={styles.section}>
-          <h2 className={styles.sectionTitle}>Edit My Personal Portfolio</h2>
+        <section className={`${styles.section} ${styles.sectionSpaced}`}>
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>
+              <Edit3 size={16} /> Edit My Personal Portfolio
+            </h2>
+          </div>
           <form className={styles.editForm} onSubmit={saveOwnPortfolio}>
             <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Profile Photo URL</label>
+              <label htmlFor="self-photo" className={styles.fieldLabel}>Profile Photo URL</label>
               <input
+                id="self-photo"
                 className={styles.input}
                 placeholder="https://... image URL (optional)"
                 value={selfForm.profilePhoto}
@@ -565,8 +635,9 @@ export default function PersonalPortfolioPage({
               />
             </div>
             <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Headline</label>
+              <label htmlFor="self-headline" className={styles.fieldLabel}>Headline</label>
               <input
+                id="self-headline"
                 className={styles.input}
                 placeholder="e.g. Full Stack Developer & DSA Enthusiast"
                 value={selfForm.headline}
@@ -574,8 +645,9 @@ export default function PersonalPortfolioPage({
               />
             </div>
             <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Portfolio Description</label>
+              <label htmlFor="self-bio" className={styles.fieldLabel}>Portfolio Description</label>
               <textarea
+                id="self-bio"
                 rows={3}
                 className={styles.textarea}
                 placeholder="Describe your coding goals, strengths, and career focus..."
@@ -584,8 +656,9 @@ export default function PersonalPortfolioPage({
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Programming Languages (comma-separated)</label>
+              <label htmlFor="self-langs" className={styles.fieldLabel}>Programming Languages (comma-separated)</label>
               <input
+                id="self-langs"
                 className={styles.input}
                 placeholder="JavaScript, Python, C++, Java"
                 value={selfForm.languagesText}
@@ -593,8 +666,9 @@ export default function PersonalPortfolioPage({
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Skills (comma-separated)</label>
+              <label htmlFor="self-skills" className={styles.fieldLabel}>Skills (comma-separated)</label>
               <input
+                id="self-skills"
                 className={styles.input}
                 placeholder="React, Node.js, MongoDB, DSA"
                 value={selfForm.skillsText}
@@ -602,141 +676,208 @@ export default function PersonalPortfolioPage({
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Phone</label>
-              <input className={styles.input} value={selfForm.phone} onChange={(e) => setSelfForm({ ...selfForm, phone: e.target.value })} />
+              <label htmlFor="self-phone" className={styles.fieldLabel}>Phone</label>
+              <input id="self-phone" className={styles.input} value={selfForm.phone} onChange={(e) => setSelfForm({ ...selfForm, phone: e.target.value })} />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>WhatsApp</label>
-              <input className={styles.input} value={selfForm.whatsapp} onChange={(e) => setSelfForm({ ...selfForm, whatsapp: e.target.value })} />
+              <label htmlFor="self-wa" className={styles.fieldLabel}>WhatsApp</label>
+              <input id="self-wa" className={styles.input} value={selfForm.whatsapp} onChange={(e) => setSelfForm({ ...selfForm, whatsapp: e.target.value })} />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>GitHub URL</label>
-              <input className={styles.input} value={selfForm.githubUrl} onChange={(e) => setSelfForm({ ...selfForm, githubUrl: e.target.value })} />
+              <label htmlFor="self-github" className={styles.fieldLabel}>GitHub URL</label>
+              <input id="self-github" className={styles.input} value={selfForm.githubUrl} onChange={(e) => setSelfForm({ ...selfForm, githubUrl: e.target.value })} />
             </div>
             <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>LinkedIn URL</label>
-              <input className={styles.input} value={selfForm.linkedinUrl} onChange={(e) => setSelfForm({ ...selfForm, linkedinUrl: e.target.value })} />
+              <label htmlFor="self-linkedin" className={styles.fieldLabel}>LinkedIn URL</label>
+              <input id="self-linkedin" className={styles.input} value={selfForm.linkedinUrl} onChange={(e) => setSelfForm({ ...selfForm, linkedinUrl: e.target.value })} />
             </div>
             <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Personal Website</label>
-              <input className={styles.input} value={selfForm.websiteUrl} onChange={(e) => setSelfForm({ ...selfForm, websiteUrl: e.target.value })} />
+              <label htmlFor="self-website" className={styles.fieldLabel}>Personal Website</label>
+              <input id="self-website" className={styles.input} value={selfForm.websiteUrl} onChange={(e) => setSelfForm({ ...selfForm, websiteUrl: e.target.value })} />
             </div>
 
-            <div className={styles.fullSpan} style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              <strong>Certificates ({certificates.length})</strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
+            <div className={styles.formSubSection}>
+              <strong className={styles.fieldLabel}>Certificates ({certificates.length})</strong>
+              <div className={styles.skillsWrap}>
                 {certificates.map((c, idx) => (
-                  <span key={`${c.title}-${idx}`} className={styles.skillPill} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span key={`${c.title}-${idx}`} className={styles.skillPill}>
                     {c.title} ({c.issuer})
                     <button
                       type="button"
+                      className={styles.pillRemoveBtn}
+                      aria-label={`Remove ${c.title}`}
                       onClick={() => setCertificates((prev) => prev.filter((_, i) => i !== idx))}
-                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}
                     >
-                      x
+                      ×
                     </button>
                   </span>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+              <div className={styles.inlineBuilderGrid}>
                 <input className={styles.input} placeholder="Certificate Title" value={certTitle} onChange={(e) => setCertTitle(e.target.value)} />
                 <input className={styles.input} placeholder="Issuer (e.g. SK Classes)" value={certIssuer} onChange={(e) => setCertIssuer(e.target.value)} />
                 <input className={styles.input} placeholder="Year / Date" value={certDate} onChange={(e) => setCertDate(e.target.value)} />
                 <input className={styles.input} placeholder="Credential URL (optional)" value={certUrl} onChange={(e) => setCertUrl(e.target.value)} />
-                <button type="button" className={styles.socialBtn} onClick={addCertificateItem}>
+                <button type="button" className={styles.secondaryBtn} onClick={addCertificateItem}>
                   <Plus size={14} /> Add Certificate
                 </button>
               </div>
             </div>
 
-            <div className={styles.fullSpan} style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              <strong>Education Details ({educationDetails.length})</strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
+            <div className={styles.formSubSection}>
+              <strong className={styles.fieldLabel}>Education Details ({educationDetails.length})</strong>
+              <div className={styles.skillsWrap}>
                 {educationDetails.map((ed, idx) => (
-                  <span key={`${ed.degree}-${idx}`} className={styles.skillPill} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span key={`${ed.degree}-${idx}`} className={styles.skillPill}>
                     {ed.degree} {ed.institution ? `- ${ed.institution}` : ''}
                     <button
                       type="button"
+                      className={styles.pillRemoveBtn}
+                      aria-label={`Remove ${ed.degree}`}
                       onClick={() => setEducationDetails((prev) => prev.filter((_, i) => i !== idx))}
-                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}
                     >
-                      x
+                      ×
                     </button>
                   </span>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+              <div className={styles.inlineBuilderGrid}>
                 <input className={styles.input} placeholder="Degree / Class (e.g. B.Tech CS)" value={eduDegree} onChange={(e) => setEduDegree(e.target.value)} />
                 <input className={styles.input} placeholder="School / College" value={eduInst} onChange={(e) => setEduInst(e.target.value)} />
                 <input className={styles.input} placeholder="Year (e.g. 2026)" value={eduYear} onChange={(e) => setEduYear(e.target.value)} />
                 <input className={styles.input} placeholder="CGPA / %" value={eduGrade} onChange={(e) => setEduGrade(e.target.value)} />
-                <button type="button" className={styles.socialBtn} onClick={addEducationItem}>
+                <button type="button" className={styles.secondaryBtn} onClick={addEducationItem}>
                   <Plus size={14} /> Add Education
                 </button>
               </div>
             </div>
 
-            <div className={styles.fullSpan}>
+            <div className={styles.formActions}>
               <button type="submit" className={styles.primaryBtn}>
-                <Save size={16} /> Save My Portfolio
+                <Save size={14} /> Save Changes
+              </button>
+              <button type="button" className={styles.secondaryBtn} onClick={() => setEditingSelf(false)}>
+                Cancel
               </button>
             </div>
           </form>
-        </div>
+        </section>
       )}
 
-      {/* Personal & Contact Information Section */}
-      <div className={styles.section}>
-        <h2 className={styles.sectionTitle}>Personal &amp; Contact Information</h2>
-        <div className={styles.detailGrid}>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Full Name</div>
-            <strong>{portfolio.name}</strong>
+      {/* Admin Edit Section */}
+      {isAdmin && editing && (
+        <section className={`${styles.section} ${styles.sectionSpaced}`}>
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>
+              <Edit3 size={16} /> Admin Edit — Student Admission &amp; Portfolio Record
+            </h2>
           </div>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Student ID</div>
-            <strong style={{ fontFamily: 'var(--font-mono), monospace' }}>{portfolio.studentId}</strong>
-          </div>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Father&apos;s Name</div>
-            <strong>{portfolio.fatherName || 'Not specified'}</strong>
-          </div>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Mother&apos;s Name</div>
-            <strong>{portfolio.motherName || 'Not specified'}</strong>
-          </div>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Date of Birth &amp; Gender</div>
-            <strong>
-              {portfolio.dob ? new Date(portfolio.dob).toLocaleDateString('en-IN') : 'N/A'} &bull; {portfolio.gender || 'N/A'}
-            </strong>
-          </div>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Email</div>
-            <strong>{portfolio.email}</strong>
-          </div>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Mobile / WhatsApp</div>
-            <strong>
-              {portfolio.contactInfo?.phone || portfolio.phone ? `+91 ${portfolio.contactInfo?.phone || portfolio.phone}` : 'N/A'}
-              {(portfolio.contactInfo?.whatsapp || portfolio.whatsapp) ? ` (WA: +91 ${portfolio.contactInfo?.whatsapp || portfolio.whatsapp})` : ''}
-            </strong>
-          </div>
-          <div className={styles.detailItem} style={{ gridColumn: '1 / -1' }}>
-            <div className={styles.detailLabel}>Residential Address</div>
-            <strong>
-              {[portfolio.address, portfolio.city, portfolio.state, portfolio.pincode]
-                .filter(Boolean)
-                .join(', ') || 'Not specified'}
-            </strong>
-          </div>
-        </div>
-      </div>
+          <form className={styles.editForm} onSubmit={saveAdminEdits}>
+            <div>
+              <label className={styles.fieldLabel}>Full Name</label>
+              <input className={styles.input} value={formState.name} onChange={(e) => setFormState({ ...formState, name: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Father&apos;s Name</label>
+              <input className={styles.input} value={formState.fatherName} onChange={(e) => setFormState({ ...formState, fatherName: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Mother&apos;s Name</label>
+              <input className={styles.input} value={formState.motherName} onChange={(e) => setFormState({ ...formState, motherName: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Date of Birth (YYYY-MM-DD)</label>
+              <input className={styles.input} value={formState.dob} onChange={(e) => setFormState({ ...formState, dob: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Gender</label>
+              <input className={styles.input} value={formState.gender} onChange={(e) => setFormState({ ...formState, gender: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Email</label>
+              <input className={styles.input} value={formState.email} onChange={(e) => setFormState({ ...formState, email: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Mobile</label>
+              <input className={styles.input} value={formState.phone} onChange={(e) => setFormState({ ...formState, phone: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>WhatsApp</label>
+              <input className={styles.input} value={formState.whatsapp} onChange={(e) => setFormState({ ...formState, whatsapp: e.target.value })} />
+            </div>
+            <div className={styles.fullSpan}>
+              <label className={styles.fieldLabel}>Address</label>
+              <input className={styles.input} value={formState.address} onChange={(e) => setFormState({ ...formState, address: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>City</label>
+              <input className={styles.input} value={formState.city} onChange={(e) => setFormState({ ...formState, city: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>State</label>
+              <input className={styles.input} value={formState.state} onChange={(e) => setFormState({ ...formState, state: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>PIN Code</label>
+              <input className={styles.input} value={formState.pincode} onChange={(e) => setFormState({ ...formState, pincode: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Course</label>
+              <input className={styles.input} value={formState.course} onChange={(e) => setFormState({ ...formState, course: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Batch Timing</label>
+              <input className={styles.input} value={formState.batchTiming} onChange={(e) => setFormState({ ...formState, batchTiming: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Education</label>
+              <input className={styles.input} value={formState.education} onChange={(e) => setFormState({ ...formState, education: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Admission Application ID</label>
+              <input className={styles.input} value={formState.applicationId} onChange={(e) => setFormState({ ...formState, applicationId: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Account Status (ACTIVE / INACTIVE / SUSPENDED)</label>
+              <input className={styles.input} value={formState.status} onChange={(e) => setFormState({ ...formState, status: e.target.value })} />
+            </div>
+            <div className={styles.fullSpan}>
+              <label className={styles.fieldLabel}>Profile Photo URL</label>
+              <input className={styles.input} value={formState.profilePhoto} onChange={(e) => setFormState({ ...formState, profilePhoto: e.target.value })} />
+            </div>
+            <div className={styles.fullSpan}>
+              <label className={styles.fieldLabel}>Headline</label>
+              <input className={styles.input} value={formState.headline} onChange={(e) => setFormState({ ...formState, headline: e.target.value })} />
+            </div>
+            <div className={styles.fullSpan}>
+              <label className={styles.fieldLabel}>Portfolio Description / Bio</label>
+              <textarea rows={2} className={styles.textarea} value={formState.bio} onChange={(e) => setFormState({ ...formState, bio: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Skills (comma-separated)</label>
+              <input className={styles.input} value={formState.skillsText} onChange={(e) => setFormState({ ...formState, skillsText: e.target.value })} />
+            </div>
+            <div>
+              <label className={styles.fieldLabel}>Programming Languages (comma-separated)</label>
+              <input className={styles.input} value={formState.languagesText} onChange={(e) => setFormState({ ...formState, languagesText: e.target.value })} />
+            </div>
+            <div className={styles.formActions}>
+              <button type="submit" className={styles.primaryBtn}>
+                <Save size={14} /> Save Student Record
+              </button>
+              <button type="button" className={styles.secondaryBtn} onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
-      <div className={styles.statsGrid}>
+      {/* Compact Learning Metrics + Progress */}
+      <div className={styles.metricsStrip}>
         <div className={styles.statCard}>
           <div className={styles.statVal}>{stats.xp} XP</div>
-          <div className={styles.statLabel}>Total Learning XP</div>
+          <div className={styles.statLabel}>Learning XP</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statVal}>{stats.streakDays} Days</div>
@@ -748,7 +889,7 @@ export default function PersonalPortfolioPage({
         </div>
         <div className={styles.statCard}>
           <div className={styles.statVal}>{stats.totalSolved}</div>
-          <div className={styles.statLabel}>DSA Problems Solved</div>
+          <div className={styles.statLabel}>Challenges Solved</div>
         </div>
       </div>
 
@@ -756,7 +897,7 @@ export default function PersonalPortfolioPage({
         <div className={styles.masteryCard}>
           <div className={styles.masteryHeader}>
             <span>Curriculum Notes Mastery</span>
-            <span>{stats.totalNotesRead} / 397 Chapters ({notesPct}%)</span>
+            <span className={styles.masteryMeta}>{stats.totalNotesRead} / 397 ({notesPct}%)</span>
           </div>
           <div className={styles.masteryTrack}>
             <div className={styles.masteryFill} style={{ width: `${notesPct}%` }} />
@@ -765,7 +906,7 @@ export default function PersonalPortfolioPage({
         <div className={styles.masteryCard}>
           <div className={styles.masteryHeader}>
             <span>Challenges Mastery</span>
-            <span>{stats.totalSolved} / 100 Problems ({solvedPct}%)</span>
+            <span className={styles.masteryMeta}>{stats.totalSolved} / 100 ({solvedPct}%)</span>
           </div>
           <div className={styles.masteryTrack}>
             <div className={styles.masteryFill} style={{ width: `${solvedPct}%` }} />
@@ -773,310 +914,292 @@ export default function PersonalPortfolioPage({
         </div>
       </div>
 
-      {isAdmin && editing && (
-        <div className={styles.section}>
-          <h2 className={styles.sectionTitle}>Admin Edit — Student Admission &amp; Portfolio Record</h2>
-          <form className={styles.editForm} onSubmit={saveAdminEdits}>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Full Name</label>
-              <input className={styles.input} value={formState.name} onChange={(e) => setFormState({ ...formState, name: e.target.value })} />
+      {/* Main Two-Column Profile Grid */}
+      <div className={styles.contentGrid}>
+        <div className={styles.colStack}>
+          {/* Personal & Contact Information */}
+          <section className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                <User size={16} /> Personal &amp; Contact Details
+              </h2>
             </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Father&apos;s Name</label>
-              <input className={styles.input} value={formState.fatherName} onChange={(e) => setFormState({ ...formState, fatherName: e.target.value })} />
+            <div className={styles.detailGrid}>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Full Name</div>
+                <span className={styles.detailValue}>{portfolio.name}</span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Student ID</div>
+                <span className={`${styles.detailValue} ${styles.mono}`}>{portfolio.studentId}</span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Father&apos;s Name</div>
+                <span className={styles.detailValue}>{portfolio.fatherName || 'Not specified'}</span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Mother&apos;s Name</div>
+                <span className={styles.detailValue}>{portfolio.motherName || 'Not specified'}</span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Date of Birth &amp; Gender</div>
+                <span className={styles.detailValue}>
+                  {portfolio.dob ? new Date(portfolio.dob).toLocaleDateString('en-IN') : 'N/A'} &bull; {portfolio.gender || 'N/A'}
+                </span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Email</div>
+                <span className={styles.detailValue}>{portfolio.email}</span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Mobile / WhatsApp</div>
+                <span className={styles.detailValue}>
+                  {phoneNumber ? `+91 ${phoneNumber}` : 'N/A'}
+                  {whatsappNumber ? ` (WA: +91 ${whatsappNumber})` : ''}
+                </span>
+              </div>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Residential Address</div>
+                <span className={styles.detailValue}>{addressText}</span>
+              </div>
             </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Mother&apos;s Name</label>
-              <input className={styles.input} value={formState.motherName} onChange={(e) => setFormState({ ...formState, motherName: e.target.value })} />
+          </section>
+
+          {/* Student Projects */}
+          <section className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                <FolderGit2 size={16} /> Projects ({(portfolio.projects || []).length})
+              </h2>
+              {canEditPortfolio && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => setShowAddProject((v) => !v)}
+                >
+                  <Plus size={14} /> {showAddProject ? 'Close' : 'Add Project'}
+                </button>
+              )}
             </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Date of Birth (YYYY-MM-DD)</label>
-              <input className={styles.input} value={formState.dob} onChange={(e) => setFormState({ ...formState, dob: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Gender</label>
-              <input className={styles.input} value={formState.gender} onChange={(e) => setFormState({ ...formState, gender: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Email</label>
-              <input className={styles.input} value={formState.email} onChange={(e) => setFormState({ ...formState, email: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Mobile</label>
-              <input className={styles.input} value={formState.phone} onChange={(e) => setFormState({ ...formState, phone: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>WhatsApp</label>
-              <input className={styles.input} value={formState.whatsapp} onChange={(e) => setFormState({ ...formState, whatsapp: e.target.value })} />
-            </div>
-            <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Address</label>
-              <input className={styles.input} value={formState.address} onChange={(e) => setFormState({ ...formState, address: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>City</label>
-              <input className={styles.input} value={formState.city} onChange={(e) => setFormState({ ...formState, city: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>State</label>
-              <input className={styles.input} value={formState.state} onChange={(e) => setFormState({ ...formState, state: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>PIN Code</label>
-              <input className={styles.input} value={formState.pincode} onChange={(e) => setFormState({ ...formState, pincode: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Course</label>
-              <input className={styles.input} value={formState.course} onChange={(e) => setFormState({ ...formState, course: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Batch Timing</label>
-              <input className={styles.input} value={formState.batchTiming} onChange={(e) => setFormState({ ...formState, batchTiming: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Education</label>
-              <input className={styles.input} value={formState.education} onChange={(e) => setFormState({ ...formState, education: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Admission Application ID</label>
-              <input className={styles.input} value={formState.applicationId} onChange={(e) => setFormState({ ...formState, applicationId: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Account Status (ACTIVE / INACTIVE / SUSPENDED)</label>
-              <input className={styles.input} value={formState.status} onChange={(e) => setFormState({ ...formState, status: e.target.value })} />
-            </div>
-            <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Profile Photo URL</label>
-              <input className={styles.input} value={formState.profilePhoto} onChange={(e) => setFormState({ ...formState, profilePhoto: e.target.value })} />
-            </div>
-            <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Headline</label>
-              <input className={styles.input} value={formState.headline} onChange={(e) => setFormState({ ...formState, headline: e.target.value })} />
-            </div>
-            <div className={styles.fullSpan}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Portfolio Description / Bio</label>
-              <textarea rows={2} className={styles.textarea} value={formState.bio} onChange={(e) => setFormState({ ...formState, bio: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Skills (comma-separated)</label>
-              <input className={styles.input} value={formState.skillsText} onChange={(e) => setFormState({ ...formState, skillsText: e.target.value })} />
-            </div>
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Programming Languages (comma-separated)</label>
-              <input className={styles.input} value={formState.languagesText} onChange={(e) => setFormState({ ...formState, languagesText: e.target.value })} />
-            </div>
-            <div className={styles.fullSpan}>
-              <button type="submit" className={styles.primaryBtn}>
-                <Save size={16} /> Save Student Record (Admin)
-              </button>
-            </div>
-          </form>
+
+            {(portfolio.projects || []).length === 0 ? (
+              <p className={styles.mutedText}>No projects added yet.</p>
+            ) : (
+              <div className={styles.projectsGrid}>
+                {(portfolio.projects || []).map((proj) => (
+                  <div key={proj.id} className={styles.projectCard}>
+                    <div className={styles.projectHead}>
+                      <strong className={styles.projectTitle}>{proj.title}</strong>
+                      {canEditPortfolio && (
+                        <button type="button" className={styles.dangerBtn} onClick={() => deleteProject(proj.id)}>
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      )}
+                    </div>
+                    <p className={styles.projectDesc}>{proj.description}</p>
+                    <div className={styles.projectTech}>{proj.techStack}</div>
+                    {(safeHttpUrl(proj.repoUrl) || safeHttpUrl(proj.liveUrl)) && (
+                      <div className={styles.projectLinks}>
+                        {safeHttpUrl(proj.repoUrl) && (
+                          <a
+                            href={safeHttpUrl(proj.repoUrl)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.projectLink}
+                          >
+                            Repository <ExternalLink size={12} />
+                          </a>
+                        )}
+                        {safeHttpUrl(proj.liveUrl) && (
+                          <a
+                            href={safeHttpUrl(proj.liveUrl)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.projectLink}
+                          >
+                            Live Demo <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canEditPortfolio && showAddProject && (
+              <form className={`${styles.editForm} ${styles.embeddedForm}`} onSubmit={addProject}>
+                <strong className={`${styles.fieldLabel} ${styles.fullSpan}`}>
+                  {isAdmin ? 'Admin: Add Project to Student Portfolio' : 'Add Project to My Portfolio'}
+                </strong>
+                <input
+                  required
+                  className={styles.input}
+                  placeholder="Project Title"
+                  value={projTitle}
+                  onChange={(e) => setProjTitle(e.target.value)}
+                />
+                <input
+                  required
+                  className={styles.input}
+                  placeholder="Tech Stack (e.g. React, Node, MongoDB)"
+                  value={projTech}
+                  onChange={(e) => setProjTech(e.target.value)}
+                />
+                <textarea
+                  required
+                  rows={2}
+                  className={`${styles.textarea} ${styles.fullSpan}`}
+                  placeholder="Project description..."
+                  value={projDesc}
+                  onChange={(e) => setProjDesc(e.target.value)}
+                />
+                <input
+                  className={styles.input}
+                  placeholder="GitHub Repo URL (Optional)"
+                  value={projRepo}
+                  onChange={(e) => setProjRepo(e.target.value)}
+                />
+                <input
+                  className={styles.input}
+                  placeholder="Live Demo URL (Optional)"
+                  value={projLive}
+                  onChange={(e) => setProjLive(e.target.value)}
+                />
+                <div className={styles.formActions}>
+                  <button type="submit" className={styles.primaryBtn}>
+                    <Plus size={14} /> Save Project
+                  </button>
+                  <button type="button" className={styles.secondaryBtn} onClick={() => setShowAddProject(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
         </div>
+
+        <div className={styles.colStack}>
+          {/* Programming Languages & Skills */}
+          <section className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                <Code2 size={16} /> Languages &amp; Skills
+              </h2>
+            </div>
+
+            <div className={styles.skillGroup}>
+              <div className={styles.detailLabel}>Programming Languages</div>
+              <div className={styles.skillsWrap}>
+                {(portfolio.programmingLanguages || []).length === 0 ? (
+                  <span className={styles.mutedText}>No programming languages added yet.</span>
+                ) : (
+                  (portfolio.programmingLanguages || []).map((lang) => (
+                    <span key={lang} className={styles.skillPill}>{lang}</span>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className={styles.skillGroup}>
+              <div className={styles.detailLabel}>Skills &amp; Frameworks</div>
+              <div className={styles.skillsWrap}>
+                {(portfolio.skills || []).length === 0 ? (
+                  <span className={styles.mutedText}>No skills listed yet.</span>
+                ) : (
+                  (portfolio.skills || []).map((sk) => (
+                    <span key={sk} className={styles.skillPill}>{sk}</span>
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Certificates & Education */}
+          <section id={challengeCertificate ? undefined : 'certificate'} className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h2 className={styles.sectionTitle}>
+                <Award size={16} /> Certificates &amp; Education
+              </h2>
+            </div>
+
+            {challengeCertificate ? (
+              <div className={styles.certLockedBox}>
+                <div>
+                  <div className={styles.certLockedTitle}>Official SK Classes Certificate Unlocked</div>
+                  <p className={styles.certLockedDesc}>
+                    Certificate No: {challengeCertificate.certificateUuid}
+                  </p>
+                </div>
+                <a href="#certificate" className={styles.secondaryBtn}>
+                  View Certificate
+                </a>
+              </div>
+            ) : (
+              <div className={styles.certLockedBox}>
+                <div>
+                  <div className={styles.certLockedTitle}>
+                    10-Challenge Completion Certificate ({Math.min(stats.totalSolved, 10)} / 10)
+                  </div>
+                  <p className={styles.certLockedDesc}>
+                    Solve {Math.max(0, 10 - stats.totalSolved)} more challenge{10 - stats.totalSolved === 1 ? '' : 's'} to unlock your stamped certificate.
+                  </p>
+                </div>
+                <Link href="/practice" className={styles.primaryBtn}>
+                  Solve Challenges
+                </Link>
+              </div>
+            )}
+
+            <div className={styles.colStack}>
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>Certificates</div>
+                {(portfolio.certificates || []).length === 0 ? (
+                  <p className={styles.mutedText}>No certificates added yet.</p>
+                ) : (
+                  <div className={styles.subList}>
+                    {(portfolio.certificates || []).map((cert, i) => (
+                      <div key={`${cert.title}-${i}`} className={styles.subListItem}>
+                        <strong>{cert.title}</strong>
+                        <div className={styles.subListMeta}>
+                          {cert.issuer} {cert.issueDate ? `• ${cert.issueDate}` : ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.detailItem}>
+                <div className={styles.detailLabel}>
+                  <GraduationCap size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
+                  Education Details
+                </div>
+                {(portfolio.educationDetails || []).length === 0 ? (
+                  <span className={styles.detailValue}>{portfolio.education || 'Not specified'}</span>
+                ) : (
+                  <div className={styles.subList}>
+                    {(portfolio.educationDetails || []).map((ed, i) => (
+                      <div key={`${ed.degree}-${i}`} className={styles.subListItem}>
+                        <strong>{ed.degree}</strong>
+                        <div className={styles.subListMeta}>
+                          {[ed.institution, ed.year, ed.grade].filter(Boolean).join(' • ')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {challengeCertificate && (
+        <section id="certificate" className={styles.section} style={{ marginTop: 14 }}>
+          <CertificateCard data={challengeCertificate} />
+        </section>
       )}
-
-      <div className={styles.section}>
-        <h2 className={styles.sectionTitle}>
-          <Code2 size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 7 }} />
-          Programming Languages &amp; Skills
-        </h2>
-        <div style={{ marginBottom: 14 }}>
-          <div className={styles.detailLabel} style={{ marginBottom: 6 }}>Programming Languages</div>
-          <div className={styles.skillsWrap}>
-            {(portfolio.programmingLanguages || []).length === 0 ? (
-              <span style={{ color: 'var(--text-secondary)' }}>No programming languages added yet.</span>
-            ) : (
-              (portfolio.programmingLanguages || []).map((lang) => (
-                <span key={lang} className={styles.skillPill}>{lang}</span>
-              ))
-            )}
-          </div>
-        </div>
-        <div>
-          <div className={styles.detailLabel} style={{ marginBottom: 6 }}>Skills &amp; Frameworks</div>
-          <div className={styles.skillsWrap}>
-            {(portfolio.skills || []).length === 0 ? (
-              <span style={{ color: 'var(--text-secondary)' }}>No skills listed yet.</span>
-            ) : (
-              (portfolio.skills || []).map((sk) => (
-                <span key={sk} className={styles.skillPill}>{sk}</span>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Certificates & Education Section */}
-      <div id="certificate" className={styles.section}>
-        <h2 className={styles.sectionTitle}>
-          <Award size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 7 }} />
-          SK Classes Official Certificate &amp; Education
-        </h2>
-        {challengeCertificate ? (
-          <div style={{ marginBottom: 20 }}>
-            <CertificateCard data={challengeCertificate} />
-          </div>
-        ) : (
-          <div
-            style={{
-              marginBottom: 18,
-              padding: '14px 16px',
-              borderRadius: 12,
-              border: '1px solid var(--border)',
-              background: 'var(--bg-card)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 12,
-            }}
-          >
-            <div>
-              <strong>10-Challenge Completion Certificate ({Math.min(stats.totalSolved, 10)} / 10 Solved)</strong>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginTop: 4 }}>
-                Solve {Math.max(0, 10 - stats.totalSolved)} more challenge{10 - stats.totalSolved === 1 ? '' : 's'} in Challenges to unlock your stamped SK Classes certificate signed by Prof. Sahil Khan.
-              </p>
-            </div>
-            <Link href="/practice" className={styles.primaryBtn}>
-              Solve Challenges
-            </Link>
-          </div>
-        )}
-        <div className={styles.detailGrid}>
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>Certificates</div>
-            {(portfolio.certificates || []).length === 0 ? (
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>No certificates added yet.</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
-                {(portfolio.certificates || []).map((cert, i) => (
-                  <div key={`${cert.title}-${i}`} style={{ fontSize: '0.88rem' }}>
-                    <strong>{cert.title}</strong>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-                      {cert.issuer} {cert.issueDate ? `• ${cert.issueDate}` : ''}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className={styles.detailItem}>
-            <div className={styles.detailLabel}>
-              <GraduationCap size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
-              Education Details
-            </div>
-            {(portfolio.educationDetails || []).length === 0 ? (
-              <strong>{portfolio.education || 'Not specified'}</strong>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
-                {(portfolio.educationDetails || []).map((ed, i) => (
-                  <div key={`${ed.degree}-${i}`} style={{ fontSize: '0.88rem' }}>
-                    <strong>{ed.degree}</strong>
-                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-                      {[ed.institution, ed.year, ed.grade].filter(Boolean).join(' • ')}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className={styles.section}>
-        <h2 className={styles.sectionTitle}>Student Projects ({(portfolio.projects || []).length})</h2>
-        {(portfolio.projects || []).length === 0 ? (
-          <p style={{ color: 'var(--text-secondary)' }}>No projects added yet.</p>
-        ) : (
-          <div className={styles.projectsGrid}>
-            {(portfolio.projects || []).map((proj) => (
-              <div key={proj.id} className={styles.projectCard}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: '1.05rem' }}>{proj.title}</strong>
-                  {canEditPortfolio && (
-                    <button className={styles.dangerBtn} onClick={() => deleteProject(proj.id)}>
-                      <Trash2 size={13} /> Delete
-                    </button>
-                  )}
-                </div>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{proj.description}</p>
-                <div style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 600 }}>
-                  {proj.techStack}
-                </div>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  {safeHttpUrl(proj.repoUrl) && (
-                    <a
-                      href={safeHttpUrl(proj.repoUrl)!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--accent)' }}
-                    >
-                      Repository <ExternalLink size={13} />
-                    </a>
-                  )}
-                  {safeHttpUrl(proj.liveUrl) && (
-                    <a
-                      href={safeHttpUrl(proj.liveUrl)!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--primary)' }}
-                    >
-                      Live Demo <ExternalLink size={13} />
-                    </a>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {canEditPortfolio && (
-          <form className={styles.editForm} style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid var(--border)' }} onSubmit={addProject}>
-            <strong className={styles.fullSpan}>
-              {isAdmin ? 'Admin: Add Project to Student Portfolio' : 'Add Project to My Portfolio'}
-            </strong>
-            <input
-              required
-              className={styles.input}
-              placeholder="Project Title"
-              value={projTitle}
-              onChange={(e) => setProjTitle(e.target.value)}
-            />
-            <input
-              required
-              className={styles.input}
-              placeholder="Tech Stack (e.g. React, Node, MongoDB)"
-              value={projTech}
-              onChange={(e) => setProjTech(e.target.value)}
-            />
-            <textarea
-              required
-              rows={2}
-              className={`${styles.textarea} ${styles.fullSpan}`}
-              placeholder="Project description..."
-              value={projDesc}
-              onChange={(e) => setProjDesc(e.target.value)}
-            />
-            <input
-              className={styles.input}
-              placeholder="GitHub Repo URL (Optional)"
-              value={projRepo}
-              onChange={(e) => setProjRepo(e.target.value)}
-            />
-            <input
-              className={styles.input}
-              placeholder="Live Demo URL (Optional)"
-              value={projLive}
-              onChange={(e) => setProjLive(e.target.value)}
-            />
-            <div>
-              <button type="submit" className={styles.primaryBtn}>
-                <Plus size={16} /> Add Project
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
     </div>
   );
 }

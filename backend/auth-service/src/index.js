@@ -384,7 +384,7 @@ async function createRegisteredStudentAccount(d, req, res) {
   const normalizedPhone = normalizePhone(d.phone);
   const normalizedWhatsapp = normalizePhone(d.whatsapp) || normalizedPhone;
   const passwordHash = await bcrypt.hash(d.password, 12);
-  const chosenCourse = d.course || 'Full Stack';
+  const chosenCourse = d.course || null;
 
   let userDoc = null;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -423,7 +423,7 @@ async function createRegisteredStudentAccount(d, req, res) {
     state: d.state || null,
     pincode: d.pincode || null,
     course: chosenCourse,
-    batchTiming: d.batchTiming || 'Evening',
+    batchTiming: d.batchTiming || null,
     education: d.education || null,
     source: d.source || null,
     admissionMessage: d.admissionMessage || null,
@@ -1086,7 +1086,7 @@ async function upsertGoogleAuthenticatedUser(
 
   const randomSecret = crypto.randomBytes(24).toString('hex');
   const passwordHash = await bcrypt.hash(randomSecret, 12);
-  const chosenCourse = course || 'Full Stack';
+  const chosenCourse = course || null;
   const studentId = await generateNextStudentId('STUDENT');
 
   const createdUser = await User.create({
@@ -1104,11 +1104,13 @@ async function upsertGoogleAuthenticatedUser(
   await ensureCompanionDocs(createdUser, {
     profilePhoto: picture || '',
     course: chosenCourse,
-    batchTiming: batchTiming || 'Evening',
+    batchTiming: batchTiming || null,
     city: city || null,
     source: 'Google Authentication',
-    headline: `${chosenCourse} Student @ SK Classes`,
-    bio: `Verified via Google Auth • Learning ${chosenCourse} at SK Classes — Key of Success.`,
+    headline: '',
+    bio: '',
+    skills: [],
+    programmingLanguages: [],
   });
 
   const token = await createSessionForUser(createdUser, req, res, { rememberMe: true });
@@ -1149,8 +1151,8 @@ app.get('/api/auth/google/url', (req, res) => {
   const statePayload = Buffer.from(
     JSON.stringify({
       redirect: safeRedirect,
-      course: String(req.query.course || 'Full Stack'),
-      batchTiming: String(req.query.batchTiming || 'Evening'),
+      course: String(req.query.course || ''),
+      batchTiming: String(req.query.batchTiming || ''),
       city: String(req.query.city || ''),
       origin,
     })
@@ -1171,7 +1173,7 @@ app.get('/api/auth/google/url', (req, res) => {
 app.get('/api/auth/google/callback', async (req, res) => {
   const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
   const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-  let stateObj = { redirect: '', course: 'Full Stack', batchTiming: 'Evening', city: '', origin: 'http://localhost:3000' };
+  let stateObj = { redirect: '', course: '', batchTiming: '', city: '', origin: 'http://localhost:3000' };
   try {
     if (req.query.state) {
       stateObj = { ...stateObj, ...JSON.parse(Buffer.from(String(req.query.state), 'base64url').toString('utf8')) };

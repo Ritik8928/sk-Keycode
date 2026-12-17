@@ -38,8 +38,8 @@ function GoogleLogoSvg() {
 
 export default function GoogleAuthButton({
   mode,
-  course = 'Full Stack',
-  batchTiming = 'Evening',
+  course = '',
+  batchTiming = '',
   city = '',
   label,
 }: GoogleAuthButtonProps) {
