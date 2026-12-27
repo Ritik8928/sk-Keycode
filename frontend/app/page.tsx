@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import Tilt from 'react-parallax-tilt';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -347,22 +346,22 @@ export default function HomePage() {
 
               <div className={styles.aboutBadgesGrid}>
                 <div className={styles.credTile}>
-                  <GraduationCap size={19} color="#6366f1" />
+                  <GraduationCap size={18} color="#1d4ed8" />
                   <strong>12+ Years Experience</strong>
                   <span>Over a decade training coders from foundational logic to job-ready mastery.</span>
                 </div>
                 <div className={styles.credTile}>
-                  <Briefcase size={19} color="#10b981" />
+                  <Briefcase size={18} color="#1d4ed8" />
                   <strong>Ex-TCS Manager</strong>
                   <span>Proven IT team leadership, software lifecycle &amp; hiring insight from TCS.</span>
                 </div>
                 <div className={styles.credTile}>
-                  <Cpu size={19} color="#f59e0b" />
+                  <Cpu size={18} color="#1d4ed8" />
                   <strong>AI Developer</strong>
                   <span>Practical applied AI, Python automation, LLMs &amp; modern workflows.</span>
                 </div>
                 <div className={styles.credTile}>
-                  <Layers size={19} color="#8b5cf6" />
+                  <Layers size={18} color="#1d4ed8" />
                   <strong>Professor &amp; Full Stack</strong>
                   <span>End-to-end engineering across Java, C++, Next.js, Node, SQL &amp; MongoDB.</span>
                 </div>
@@ -467,7 +466,7 @@ export default function HomePage() {
 
             <div className={styles.chartCard}>
               <div className={styles.eyebrow}>
-                <span className={styles.eyebrowDot} style={{ background: '#10b981' }} /> THE OPPORTUNITY AHEAD
+                <span className={styles.eyebrowDot} /> THE OPPORTUNITY AHEAD
               </div>
               <h3 className={styles.chartTitle}>Growing demand for AI &amp; Full Stack engineers.</h3>
               <p className={styles.chartSub}>Projected global skill demand trajectory (2025–2030)</p>
@@ -547,18 +546,16 @@ export default function HomePage() {
               const Icon = f.icon;
               return (
                 <ScrollReveal key={f.title} delay={idx * 0.04}>
-                  <Tilt tiltMaxAngleX={5} tiltMaxAngleY={5} glareEnable={false} style={{ height: '100%' }}>
-                    <div className={styles.featureCard}>
-                      <div className={styles.featureIcon}>
-                        <Icon size={20} />
-                      </div>
-                      <h3 className={styles.featureTitle}>{f.title}</h3>
-                      <p className={styles.featureText}>{f.text}</p>
-                      <Link href={f.href} prefetch={false} className={styles.inlineActionLink}>
-                        {f.cta} <ArrowUpRight size={14} />
-                      </Link>
+                  <div className={styles.featureCard}>
+                    <div className={styles.featureIcon}>
+                      <Icon size={18} />
                     </div>
-                  </Tilt>
+                    <h3 className={styles.featureTitle}>{f.title}</h3>
+                    <p className={styles.featureText}>{f.text}</p>
+                    <Link href={f.href} prefetch={false} className={styles.inlineActionLink}>
+                      {f.cta} <ArrowUpRight size={14} />
+                    </Link>
+                  </div>
                 </ScrollReveal>
               );
             })}
@@ -589,7 +586,7 @@ export default function HomePage() {
                       onClick={() => setOpenFaq(isOpen ? null : idx)}
                     >
                       <span>{item.q}</span>
-                      {isOpen ? <Minus size={18} color="#6366f1" /> : <Plus size={18} color="#6366f1" />}
+                      {isOpen ? <Minus size={18} color="#1d4ed8" /> : <Plus size={18} color="#1d4ed8" />}
                     </button>
                     {isOpen && <p className={styles.faqAnswer}>{item.a}</p>}
                   </div>

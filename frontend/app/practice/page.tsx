@@ -379,7 +379,7 @@ export default function PracticePage() {
 
               <div className={styles.signatureBanner}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <TerminalSquare size={15} color="#6366f1" />
+                  <TerminalSquare size={15} color="#1d4ed8" />
                   <span>
                     Define function{' '}
                     <code style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--primary)' }}>

@@ -7,23 +7,23 @@
 .chatShell {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 14px;
   height: calc(100vh - 170px);
   min-height: 540px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: var(--shadow-glow);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
 }
 
 .topBar {
   flex-shrink: 0;
-  padding: 16px 22px;
-  border-bottom: 1px solid var(--border);
+  padding: 14px 20px;
+  border-bottom: 1px solid #dbeafe;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(139, 92, 246, 0.1));
+  background: #eff6ff;
 }
 
 .titleWrap {
@@ -33,10 +33,10 @@
 }
 
 .icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #1d4ed8;
   color: #fff;
   display: flex;
   align-items: center;
@@ -69,9 +69,9 @@
   flex-shrink: 0;
   align-self: flex-end;
   max-width: 75%;
-  padding: 12px 16px;
-  border-radius: 16px 16px 4px 16px;
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
+  padding: 10px 15px;
+  border-radius: 12px 12px 3px 12px;
+  background: #1d4ed8;
   color: #fff;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -148,10 +148,10 @@
 }
 
 .msgBot code {
-  background: rgba(99, 102, 241, 0.14);
-  color: var(--text-primary);
+  background: #eff6ff;
+  color: #1e40af;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: 5px;
   font-family: var(--font-mono), monospace;
   font-size: 0.85em;
 }
@@ -199,7 +199,7 @@
 }
 
 .msgBot th {
-  background: rgba(99, 102, 241, 0.12);
+  background: #eff6ff;
   font-weight: 700;
 }
 
@@ -283,12 +283,12 @@
 
 .sendBtn {
   flex-shrink: 0;
-  padding: 0 22px;
-  border-radius: 12px;
+  padding: 0 18px;
+  border-radius: 9px;
   border: none;
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
+  background: #1d4ed8;
   color: #fff;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;

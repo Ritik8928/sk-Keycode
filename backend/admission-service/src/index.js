@@ -6,8 +6,9 @@ const morgan = require('morgan');
 const { z } = require('zod');
 
 const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
-const { AdmissionApplication } = require('../../shared/models');
+const { Activity, AdmissionApplication } = require('../../shared/models');
 const { authenticateToken, optionalAuth, requireAdmin, getSessionSecret, cookieParser } = require('../../shared/authMiddleware');
+const { createApplicationDecisionNotification } = require('../../shared/notificationHelpers');
 
 const app = express();
 const PORT = process.env.PORT || 4008;
@@ -80,19 +81,21 @@ function verifyReceiptToken(applicationId, token) {
 }
 
 async function generateNextApplicationId() {
-  const year = new Date().getFullYear();
-  const prefix = `SKC-${year}-`;
-  const latest = await AdmissionApplication.findOne({ applicationId: { $regex: `^${prefix}\\d+$` } })
-    .sort({ applicationId: -1 })
+  const existing = await AdmissionApplication.find({ applicationId: { $regex: '^APP\\d+$' } })
     .select({ applicationId: 1 })
     .lean();
-  let serial = 1;
-  if (latest?.applicationId) {
-    const tail = Number.parseInt(latest.applicationId.slice(prefix.length), 10);
-    if (Number.isFinite(tail) && tail >= 1) serial = tail + 1;
+
+  let maxSerial = 0;
+  for (const row of existing) {
+    if (typeof row.applicationId === 'string' && /^APP\d+$/.test(row.applicationId)) {
+      const num = Number.parseInt(row.applicationId.slice(3), 10);
+      if (Number.isFinite(num) && num > maxSerial) maxSerial = num;
+    }
   }
+
+  let serial = maxSerial + 1;
   while (true) {
-    const candidate = `${prefix}${String(serial).padStart(5, '0')}`;
+    const candidate = `APP${String(serial).padStart(5, '0')}`;
     const exists = await AdmissionApplication.exists({ applicationId: candidate });
     if (!exists) return candidate;
     serial += 1;
@@ -117,6 +120,18 @@ app.post('/api/admission/apply', admissionRateLimit, optionalAuth, async (req, r
     const dobDate = new Date(data.dob);
     if (Number.isNaN(dobDate.getTime())) {
       return res.status(400).json({ error: 'Invalid date of birth' });
+    }
+
+    const recentDuplicate = await AdmissionApplication.findOne({
+      email: data.email.trim().toLowerCase(),
+      mobile: data.mobile.trim(),
+      course: data.course,
+      submittedAt: { $gte: new Date(Date.now() - 60 * 1000) },
+    }).lean();
+    if (recentDuplicate) {
+      return res.status(409).json({
+        error: `Application ${recentDuplicate.applicationId} was already submitted just now.`,
+      });
     }
 
     let created = null;
@@ -152,6 +167,14 @@ app.post('/api/admission/apply', admissionRateLimit, optionalAuth, async (req, r
       }
     }
 
+    await Activity.create({
+      type: 'ADMISSION_SUBMITTED',
+      description: `New Join Us application ${created.applicationId} submitted by ${created.fullName} (${created.course})`,
+      relatedRecordId: created._id.toString(),
+      actorUserId: req.user?.userId || null,
+      actorRole: req.user?.role || 'SYSTEM',
+    });
+
     const receiptToken = createReceiptToken(created.applicationId);
     const formatted = { ...created.toObject(), id: created._id.toString() };
     return res.status(201).json({
@@ -185,16 +208,36 @@ app.get('/api/admission/admin/list', authenticateToken, requireAdmin, async (req
 
 app.patch('/api/admission/admin/:applicationId/status', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const { status } = req.body;
-    if (!['IN_PROCESS', 'APPROVED', 'REJECTED'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid status' });
+    const nextStatus = String(req.body?.status || '').trim().toUpperCase();
+    if (!['APPROVED', 'REJECTED'].includes(nextStatus)) {
+      return res.status(400).json({ error: 'Invalid status. Only APPROVED or REJECTED actions are allowed.' });
     }
-    const updated = await AdmissionApplication.findOneAndUpdate(
-      { applicationId: req.params.applicationId },
-      { $set: { status } },
-      { new: true }
-    ).lean();
-    if (!updated) return res.status(404).json({ error: 'Application not found' });
+    const application = await AdmissionApplication.findOne({ applicationId: req.params.applicationId });
+    if (!application) return res.status(404).json({ error: 'Application not found' });
+
+    const currentStatus = String(application.status || 'IN_PROCESS').toUpperCase();
+    if (currentStatus === 'APPROVED' || currentStatus === 'REJECTED') {
+      return res.status(409).json({
+        error: `Application ${application.applicationId} has already been ${currentStatus.toLowerCase()} and cannot be modified.`,
+      });
+    }
+
+    application.status = nextStatus;
+    application.decidedAt = new Date();
+    application.decidedBy = req.user.email || req.user.studentId || req.user.userId;
+    await application.save();
+
+    await Activity.create({
+      type: 'ADMIN_ACTION',
+      description: `Join Us application ${application.applicationId} (${application.fullName}) was ${nextStatus.toLowerCase()} by administrator`,
+      relatedRecordId: application._id.toString(),
+      actorUserId: req.user.userId,
+      actorRole: req.user.role,
+    });
+
+    await createApplicationDecisionNotification(application, nextStatus, req.user.userId);
+
+    const updated = application.toObject();
     return res.json({ application: { ...updated, id: updated._id.toString() } });
   } catch (err) {
     console.error('Update status error:', err);

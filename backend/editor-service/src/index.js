@@ -263,10 +263,10 @@ async function executeSql(code) {
         status TEXT
       );
       INSERT INTO admissions VALUES
-        (1, 'SKC-2026-00001', 'Riya Verma', 'Full Stack', 'Evening', 'Pune', 'Maharashtra', 'IN_PROCESS'),
-        (2, 'SKC-2026-00002', 'Aarav Sharma', 'DSA', 'Morning', 'Mumbai', 'Maharashtra', 'APPROVED'),
-        (3, 'SKC-2026-00003', 'Kabir Mehta', 'Python', 'Weekend', 'Delhi', 'Delhi', 'IN_PROCESS'),
-        (4, 'SKC-2026-00004', 'Ananya Patel', 'Java', 'Evening', 'Ahmedabad', 'Gujarat', 'APPROVED');
+        (1, 'APP00001', 'Riya Verma', 'Full Stack', 'Evening', 'Pune', 'Maharashtra', 'IN_PROCESS'),
+        (2, 'APP00002', 'Aarav Sharma', 'DSA', 'Morning', 'Mumbai', 'Maharashtra', 'APPROVED'),
+        (3, 'APP00003', 'Kabir Mehta', 'Python', 'Weekend', 'Delhi', 'Delhi', 'IN_PROCESS'),
+        (4, 'APP00004', 'Ananya Patel', 'Java', 'Evening', 'Ahmedabad', 'Gujarat', 'APPROVED');
 
       CREATE TABLE courses (
         id INTEGER PRIMARY KEY,

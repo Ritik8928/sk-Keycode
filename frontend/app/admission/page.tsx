@@ -9,7 +9,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, GraduationCap, Loader2 } from 'lucide-react';
 import { useAdmissionStore } from '@/hooks/useAdmissionStore';
-import { SERVICE_URLS } from '@/lib/api';
+import { SERVICE_URLS, getAuthHeaders } from '@/lib/api';
 import styles from './page.module.css';
 
 const INDIAN_STATES = [
@@ -160,12 +160,13 @@ export default function AdmissionPage() {
   }
 
   async function onSubmit(values: FormValues) {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const res = await fetch(`${SERVICE_URLS.admission}/api/admission/apply`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(values),
       });
 

@@ -331,11 +331,13 @@ app.get('/api/practice/submissions/:userId', authenticateToken, async (req, res)
   try {
     const rawParam = req.params.userId.trim();
     let targetUserId = rawParam === 'me' ? req.user.userId : rawParam;
-    if (targetUserId.includes('-')) {
-      const u = await User.findOne({ studentId: targetUserId.toUpperCase() }, { _id: 1 }).lean();
+    if (!mongoose.isValidObjectId(targetUserId)) {
+      const upper = targetUserId.toUpperCase();
+      const u = await User.findOne(
+        { $or: [{ studentId: upper }, { registrationId: upper }, { officialStudentId: upper }] },
+        { _id: 1 }
+      ).lean();
       targetUserId = u ? u._id.toString() : '';
-    } else if (!mongoose.isValidObjectId(targetUserId)) {
-      return res.status(400).json({ error: 'Invalid user ID' });
     }
 
     if (!targetUserId || !isOwnerOrAdmin(req.user, targetUserId)) {

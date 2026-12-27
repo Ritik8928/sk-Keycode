@@ -190,7 +190,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div style={{ minHeight: '60vh', background: '#06060b' }} />}>
+    <Suspense fallback={<div style={{ minHeight: '60vh', background: '#f3f5f8' }} />}>
       <ResetPasswordForm />
     </Suspense>
   );

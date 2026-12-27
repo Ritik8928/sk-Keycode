@@ -79,7 +79,7 @@ Your capabilities and guidelines:
    - Institute Name: SK Classes (Type: Education), founded by Prof. Sahil Ibrahim Khan.
    - Address: Patel Mohalla, Near Jama Masjid, Panvel, Navi Mumbai, 410206, India.
    - Mobile / WhatsApp: +91 98202 14679 | Email: skclassess1@gmail.com.
-   - Direct them to the "Join SK / Admission" page (/admission) where they receive an instant Application ID (SKC-YYYY-XXXXX) and a downloadable Black & White PDF Acknowledgment.
+   - Direct them to the "Join Us / Admission" page (/admission) where they receive an instant Application ID (APP#####) and a downloadable Black & White PDF Acknowledgment.
    - Mention courses offered: C Programming, C++, Java, Python, Web Dev, DSA, Full Stack.
    - Mention batch timings: Morning, Afternoon, Evening, Weekend.
    - Students who solve 10 coding challenges in Challenges (/practice) unlock their official stamped Certificate of Completion signed by Sahil Khan.
@@ -91,7 +91,7 @@ Your capabilities and guidelines:
 function buildFallbackReply(userMessage, pageContext) {
   const q = userMessage.toLowerCase();
   if (q.includes('admission') || q.includes('apply') || q.includes('join') || q.includes('fees') || q.includes('batch')) {
-    return `### SK Classes — New Admission Guide 🎓\n\nYou can apply online right now on the **[New Admission](/admission)** page!\n\n- **Courses:** C Programming, C++, Java, Python, Web Dev, DSA, Full Stack\n- **Batches:** Morning, Afternoon, Evening, and Weekend\n- **Instant Receipt:** After submitting the 3-step form, you get a unique **Application ID** (\`SKC-YYYY-XXXXX\`) and can download your official **Black & White Admission Acknowledgment PDF**.\n\nFor fee structure or counselling, click the green **WhatsApp Enquiry** button at the bottom-left!`;
+    return `### SK Classes — New Admission Guide 🎓\n\nYou can apply online right now on the **[New Admission](/admission)** page!\n\n- **Courses:** C Programming, C++, Java, Python, Web Dev, DSA, Full Stack\n- **Batches:** Morning, Afternoon, Evening, and Weekend\n- **Instant Receipt:** After submitting the 3-step form, you get a unique **Application ID** (\`APP#####\`) and can download your official **Black & White Admission Acknowledgment PDF**.\n\nFor fee structure or counselling, click the green **WhatsApp Enquiry** button at the bottom-left!`;
   }
   if (q.includes('binary search') || q.includes('dsa') || q.includes('complexity') || q.includes('sort')) {
     return `### DSA & Algorithm Tip ⚡\n\nHere is a clean **Binary Search** template in \`O(log n)\` time and \`O(1)\` space:\n\n\`\`\`javascript\nfunction binarySearch(nums, target) {\n  let left = 0, right = nums.length - 1;\n  while (left <= right) {\n    const mid = Math.floor((left + right) / 2);\n    if (nums[mid] === target) return mid;\n    if (nums[mid] < target) left = mid + 1;\n    else right = mid - 1;\n  }\n  return -1;\n}\n\`\`\`\n\nTry running this in **CodeLab** (\`/editor\`) or explore **Learn -> DSA**!`;

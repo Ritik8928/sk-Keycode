@@ -21,6 +21,8 @@ export interface AdmissionPDFData {
   education: string;
   submittedAt: string;
   status?: string;
+  source?: string | null;
+  message?: string | null;
 }
 
 function formatReadableDate(value: string): string {

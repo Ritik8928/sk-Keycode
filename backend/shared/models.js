@@ -6,13 +6,21 @@ const userSchema = new Schema(
   {
     legacyId: { type: String, index: true, sparse: true },
     studentId: { type: String, required: true, unique: true, trim: true },
+    registrationId: { type: String, unique: true, sparse: true, trim: true },
+    officialStudentId: { type: String, unique: true, sparse: true, trim: true },
     adminUserId: { type: String, unique: true, sparse: true, trim: true },
+    firstName: { type: String, default: null, trim: true },
+    middleName: { type: String, default: null, trim: true },
+    lastName: { type: String, default: null, trim: true },
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     authProvider: { type: String, enum: ['local', 'google', 'both'], default: 'local' },
     hasPassword: { type: Boolean, default: true },
     role: { type: String, enum: ['STUDENT', 'ADMIN'], default: 'STUDENT', index: true },
+    isSelfRegistered: { type: Boolean, default: false, index: true },
+    isOfficialStudent: { type: Boolean, default: false, index: true },
+    officialRegisteredAt: { type: Date, default: null },
     status: {
       type: String,
       enum: ['ACTIVE', 'INACTIVE', 'SUSPENDED'],
@@ -29,7 +37,12 @@ const studentProfileSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
     studentId: { type: String, required: true, unique: true, trim: true },
+    registrationId: { type: String, default: null, index: true, sparse: true },
+    officialStudentId: { type: String, default: null, index: true, sparse: true },
     applicationId: { type: String, default: null, index: true, sparse: true },
+    firstName: { type: String, default: null, trim: true },
+    middleName: { type: String, default: null, trim: true },
+    lastName: { type: String, default: null, trim: true },
     fullName: { type: String, required: true, trim: true },
     fatherName: { type: String, default: null },
     motherName: { type: String, default: null },
@@ -309,6 +322,8 @@ const admissionSchema = new Schema(
     message: { type: String, default: null },
     status: { type: String, enum: ['IN_PROCESS', 'APPROVED', 'REJECTED'], default: 'IN_PROCESS' },
     submittedAt: { type: Date, default: Date.now },
+    decidedAt: { type: Date, default: null },
+    decidedBy: { type: String, default: null },
   },
   { timestamps: true, collection: 'admissions' }
 );
@@ -325,6 +340,63 @@ const contactMessageSchema = new Schema(
   },
   { timestamps: true, collection: 'contactmessages' }
 );
+
+const enquiryStatusHistorySchema = new Schema(
+  {
+    status: { type: String, required: true, trim: true },
+    changedAt: { type: Date, default: Date.now },
+    changedBy: { type: String, default: 'SYSTEM', trim: true },
+    note: { type: String, default: '', trim: true },
+  },
+  { _id: false }
+);
+
+const enquirySchema = new Schema(
+  {
+    legacyContactMessageId: { type: String, unique: true, sparse: true, index: true },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true, index: true },
+    phone: { type: String, default: '', trim: true },
+    subject: { type: String, default: '', trim: true },
+    course: { type: String, default: 'General Enquiry', trim: true },
+    message: { type: String, required: true, trim: true },
+    status: {
+      type: String,
+      enum: ['PENDING', 'IN_PROGRESS', 'RESOLVED', 'NEW', 'CONTACTED', 'CONVERTED', 'CLOSED'],
+      default: 'PENDING',
+      index: true,
+    },
+    statusHistory: { type: [enquiryStatusHistorySchema], default: [] },
+  },
+  { timestamps: true, collection: 'enquiries' }
+);
+enquirySchema.index({ createdAt: -1 });
+
+const activitySchema = new Schema(
+  {
+    type: {
+      type: String,
+      enum: [
+        'STUDENT_REGISTERED',
+        'ADMISSION_SUBMITTED',
+        'ENQUIRY_SUBMITTED',
+        'ENQUIRY_STATUS_CHANGED',
+        'STUDENT_DETAILS_UPDATED',
+        'ACCOUNT_STATUS_CHANGED',
+        'ANNOUNCEMENT_PUBLISHED',
+        'ADMIN_ACTION',
+      ],
+      required: true,
+      index: true,
+    },
+    description: { type: String, required: true, trim: true },
+    relatedRecordId: { type: String, required: true, index: true },
+    actorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    actorRole: { type: String, enum: ['STUDENT', 'ADMIN', 'SYSTEM'], default: 'SYSTEM' },
+  },
+  { timestamps: true, collection: 'adminactivities' }
+);
+activitySchema.index({ createdAt: -1 });
 
 const chatMessageSubSchema = new Schema(
   {
@@ -355,6 +427,39 @@ const chatSessionSchema = new Schema(
   { timestamps: true, collection: 'chatsessions' }
 );
 
+const notificationSchema = new Schema(
+  {
+    recipientUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    recipientEmail: { type: String, default: null, lowercase: true, trim: true, index: true },
+    audience: {
+      type: String,
+      enum: ['USER', 'ALL_STUDENTS'],
+      default: 'USER',
+      index: true,
+    },
+    type: {
+      type: String,
+      enum: ['APPLICATION_STATUS', 'ASSIGNMENT_PUBLISHED', 'ANNOUNCEMENT'],
+      required: true,
+      index: true,
+    },
+    title: { type: String, required: true, trim: true },
+    message: { type: String, required: true, trim: true },
+    priority: {
+      type: String,
+      enum: ['NORMAL', 'IMPORTANT', 'URGENT'],
+      default: 'NORMAL',
+    },
+    metadata: { type: Schema.Types.Mixed, default: {} },
+    readByUserIds: { type: [Schema.Types.ObjectId], default: [], index: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true, collection: 'notifications' }
+);
+notificationSchema.index({ audience: 1, createdAt: -1 });
+notificationSchema.index({ recipientUserId: 1, createdAt: -1 });
+notificationSchema.index({ recipientEmail: 1, createdAt: -1 });
+
 module.exports = {
   User: mongoose.models.User || mongoose.model('User', userSchema),
   StudentProfile: mongoose.models.StudentProfile || mongoose.model('StudentProfile', studentProfileSchema),
@@ -375,5 +480,8 @@ module.exports = {
   AdmissionApplication:
     mongoose.models.AdmissionApplication || mongoose.model('AdmissionApplication', admissionSchema),
   ContactMessage: mongoose.models.ContactMessage || mongoose.model('ContactMessage', contactMessageSchema),
+  Enquiry: mongoose.models.Enquiry || mongoose.model('Enquiry', enquirySchema),
+  Activity: mongoose.models.Activity || mongoose.model('Activity', activitySchema),
   ChatSession: mongoose.models.ChatSession || mongoose.model('ChatSession', chatSessionSchema),
+  Notification: mongoose.models.Notification || mongoose.model('Notification', notificationSchema),
 };

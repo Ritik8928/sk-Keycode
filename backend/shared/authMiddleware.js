@@ -62,36 +62,47 @@ async function verifyRequestSession(req) {
     return null;
   }
 
-  await connectDB();
+  try {
+    await connectDB();
 
-  const userId = decoded.userId || decoded.id || decoded.sub;
-  if (!userId) return null;
+    const userId = decoded.userId || decoded.id || decoded.sub;
+    if (!userId) return null;
 
-  if (!decoded.jti) return null;
-  const session = await Session.findOne({ jti: decoded.jti }).lean();
-  if (!session || session.revokedAt || new Date(session.expiresAt) <= new Date()) {
-    return null;
+    if (!decoded.jti) return null;
+    const session = await Session.findOne({ jti: decoded.jti }).lean();
+    if (!session || session.revokedAt || new Date(session.expiresAt) <= new Date()) {
+      return null;
+    }
+
+    const user = await User.findById(userId).lean();
+    if (!user) return null;
+    if (user.status !== 'ACTIVE') {
+      const err = new Error('Account is inactive or suspended. Contact SK Classes Admin.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    return {
+      id: user._id.toString(),
+      userId: user._id.toString(),
+      legacyId: user.legacyId || null,
+      studentId: user.studentId,
+      registrationId: user.registrationId || null,
+      officialStudentId: user.officialStudentId || null,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      isSelfRegistered: Boolean(user.isSelfRegistered),
+      isOfficialStudent: Boolean(user.isOfficialStudent),
+      status: user.status,
+      jti: decoded.jti || null,
+    };
+  } catch (err) {
+    if (err?.statusCode === 403) throw err;
+    const transient = new Error('Session verification temporarily unavailable');
+    transient.statusCode = 503;
+    throw transient;
   }
-
-  const user = await User.findById(userId).lean();
-  if (!user) return null;
-  if (user.status !== 'ACTIVE') {
-    const err = new Error('Account is inactive or suspended. Contact SK Classes Admin.');
-    err.statusCode = 403;
-    throw err;
-  }
-
-  return {
-    id: user._id.toString(),
-    userId: user._id.toString(),
-    legacyId: user.legacyId || null,
-    studentId: user.studentId,
-    email: user.email,
-    name: user.name,
-    role: user.role,
-    status: user.status,
-    jti: decoded.jti || null,
-  };
 }
 
 async function authenticateToken(req, res, next) {
@@ -105,6 +116,9 @@ async function authenticateToken(req, res, next) {
   } catch (err) {
     if (err.statusCode === 403) {
       return res.status(403).json({ error: err.message });
+    }
+    if (err.statusCode === 503) {
+      return res.status(503).json({ error: err.message });
     }
     return res.status(401).json({ error: 'Invalid or expired session' });
   }
@@ -136,11 +150,14 @@ function isOwnerOrAdmin(reqUser, targetId) {
   if (!targetId) return false;
   const target = String(targetId).trim();
   if (target === 'me') return true;
+  const upperTarget = target.toUpperCase();
   return (
     target === reqUser.userId ||
     target === reqUser.id ||
     (reqUser.legacyId && target === reqUser.legacyId) ||
-    target.toUpperCase() === String(reqUser.studentId || '').toUpperCase()
+    upperTarget === String(reqUser.studentId || '').toUpperCase() ||
+    (reqUser.registrationId && upperTarget === String(reqUser.registrationId).toUpperCase()) ||
+    (reqUser.officialStudentId && upperTarget === String(reqUser.officialStudentId).toUpperCase())
   );
 }
 

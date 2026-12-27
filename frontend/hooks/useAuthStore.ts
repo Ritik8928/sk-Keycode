@@ -46,7 +46,15 @@ export interface AuthUser {
   id: string;
   userId?: string;
   studentId: string;
+  registrationId?: string | null;
+  officialStudentId?: string | null;
+  isSelfRegistered?: boolean;
+  isOfficialStudent?: boolean;
+  officialRegisteredAt?: string | null;
   applicationId?: string | null;
+  firstName?: string | null;
+  middleName?: string | null;
+  lastName?: string | null;
   name: string;
   fatherName?: string | null;
   motherName?: string | null;
@@ -55,6 +63,7 @@ export interface AuthUser {
   email: string;
   role: string;
   status?: string;
+  createdAt?: string;
   authProvider?: string;
   hasPassword?: boolean;
   course?: string | null;
@@ -116,20 +125,34 @@ export const useAuthStore = create<AuthState>()(
         if (typeof window === 'undefined') return;
         try {
           const token = localStorage.getItem('sk_token');
-          const res = await fetch('/svc/auth/api/auth/me', {
+          const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+          let res = await fetch('/svc/auth/api/auth/session', {
             credentials: 'include',
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            headers,
           });
-          if (!res.ok) {
+          if (res.status === 404) {
+            if (!useAuthStore.getState().user) return;
+            res = await fetch('/svc/auth/api/auth/me', {
+              credentials: 'include',
+              headers,
+            });
             if (res.status === 401 || res.status === 403) {
               localStorage.removeItem('sk_token');
               set({ user: null, token: null });
+              return;
             }
+            if (!res.ok) return;
+            const meData = await res.json();
+            if (meData?.user) set({ user: meData.user });
             return;
           }
+          if (!res.ok) return;
           const data = await res.json();
-          if (data?.user) {
+          if (data?.authenticated && data?.user) {
             set({ user: data.user });
+          } else if (data?.authenticated === false) {
+            localStorage.removeItem('sk_token');
+            set({ user: null, token: null });
           }
         } catch {
           // ignore transient network errors during hydration
