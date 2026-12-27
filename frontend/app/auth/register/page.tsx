@@ -35,7 +35,9 @@ export default function RegisterPage() {
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [otp, setOtp] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [emailNote, setEmailNote] = useState('');
@@ -52,7 +54,44 @@ export default function RegisterPage() {
 
   async function handleSendSignupOtp(e?: React.FormEvent) {
     if (e) e.preventDefault();
-    const name = [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' ');
+    if (loading) return;
+
+    const cleanFirst = firstName.trim();
+    const cleanMiddle = middleName.trim();
+    const cleanLast = lastName.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanMobile = mobile.replace(/\D/g, '');
+    const name = [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ');
+
+    if (cleanFirst.length < 2) {
+      toast.error('Please enter your first name (at least 2 characters).');
+      return;
+    }
+    if (!cleanLast) {
+      toast.error('Please enter your last name.');
+      return;
+    }
+    if (!dob || new Date(dob) > new Date() || Number.isNaN(new Date(dob).getTime())) {
+      toast.error('Please enter a valid date of birth.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error('Please enter a valid email address.');
+      return;
+    }
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      toast.error('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (password.length < 6) {
+      toast.error('Password must be at least 6 characters long.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      toast.error('Passwords do not match. Please re-enter carefully.');
+      return;
+    }
+
     setLoading(true);
     setEmailNote('');
     try {
@@ -60,12 +99,16 @@ export default function RegisterPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          firstName: cleanFirst,
+          middleName: cleanMiddle || null,
+          lastName: cleanLast,
           name,
-          email,
+          email: cleanEmail,
           password,
+          confirmPassword,
           dob,
-          phone: mobile,
-          whatsapp: mobile,
+          phone: cleanMobile,
+          whatsapp: cleanMobile,
           city: '',
         }),
       });
@@ -89,11 +132,17 @@ export default function RegisterPage() {
 
   async function handleVerifyAndRegister(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     if (!/^\d{6}$/.test(otp.trim())) {
       toast.error('Please enter the 6-digit verification OTP sent to your email.');
       return;
     }
-    const name = [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' ');
+    const cleanFirst = firstName.trim();
+    const cleanMiddle = middleName.trim();
+    const cleanLast = lastName.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanMobile = mobile.replace(/\D/g, '');
+    const name = [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ');
     setLoading(true);
     try {
       const res = await fetch(`${SERVICE_URLS.auth}/api/auth/register/verify-otp`, {
@@ -101,12 +150,16 @@ export default function RegisterPage() {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          firstName: cleanFirst,
+          middleName: cleanMiddle || null,
+          lastName: cleanLast,
           name,
-          email,
+          email: cleanEmail,
           password,
+          confirmPassword,
           dob,
-          phone: mobile,
-          whatsapp: mobile,
+          phone: cleanMobile,
+          whatsapp: cleanMobile,
           city: '',
           otp: otp.trim(),
         }),
@@ -219,6 +272,7 @@ export default function RegisterPage() {
                         name="dob"
                         type="date"
                         required
+                        max={new Date().toISOString().slice(0, 10)}
                         className={styles.input}
                         value={dob}
                         onChange={(e) => setDob(e.target.value)}
@@ -262,7 +316,7 @@ export default function RegisterPage() {
                       />
                     </div>
 
-                    <div className={`${styles.field} ${styles.fullSpan}`}>
+                    <div className={styles.field}>
                       <label htmlFor="reg-password" className={styles.label}>
                         Password
                       </label>
@@ -290,17 +344,57 @@ export default function RegisterPage() {
                       </div>
                     </div>
 
-                    {password && (
+                    <div className={styles.field}>
+                      <label htmlFor="reg-confirm-password" className={styles.label}>
+                        Confirm Password
+                      </label>
+                      <div className={styles.inputWrap}>
+                        <input
+                          id="reg-confirm-password"
+                          name="confirmPassword"
+                          type={showConfirmPw ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          className={`${styles.input} ${styles.inputPassword}`}
+                          placeholder="Re-enter password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className={styles.eyeBtn}
+                          onClick={() => setShowConfirmPw((v) => !v)}
+                          aria-label={showConfirmPw ? 'Hide confirm password' : 'Show confirm password'}
+                        >
+                          {showConfirmPw ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {(password || confirmPassword) && (
                       <div className={`${styles.strengthRow} ${styles.fullSpan}`}>
-                        <div className={styles.strengthTrack}>
-                          <div
-                            className={styles.strengthFill}
-                            style={{ width: `${strength.pct}%`, background: strength.color }}
-                          />
-                        </div>
-                        <span className={styles.strengthLabel} style={{ color: strength.color }}>
-                          {strength.label}
-                        </span>
+                        {password && (
+                          <>
+                            <div className={styles.strengthTrack}>
+                              <div
+                                className={styles.strengthFill}
+                                style={{ width: `${strength.pct}%`, background: strength.color }}
+                              />
+                            </div>
+                            <span className={styles.strengthLabel} style={{ color: strength.color }}>
+                              {strength.label}
+                            </span>
+                          </>
+                        )}
+                        {confirmPassword && (
+                          <span
+                            className={styles.strengthLabel}
+                            style={{ color: password === confirmPassword ? '#10b981' : '#ef4444' }}
+                          >
+                            {password === confirmPassword ? 'Passwords match' : 'Passwords do not match'}
+                          </span>
+                        )}
                       </div>
                     )}
 

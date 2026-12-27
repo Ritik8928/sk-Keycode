@@ -40,8 +40,8 @@
 }
 
 .sideLinkActive {
-  background: rgba(99, 102, 241, 0.16);
-  color: var(--primary);
+  background: #eff6ff;
+  color: #1d4ed8;
   font-weight: 700;
 }
 
@@ -64,8 +64,8 @@
 
 .title {
   font-family: var(--font-jakarta), sans-serif;
-  font-size: clamp(1.5rem, 3vw, 2.2rem);
-  font-weight: 800;
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  font-weight: 700;
   margin-bottom: 10px;
 }
 
@@ -106,8 +106,8 @@
 }
 
 .markdown blockquote {
-  border-left: 3px solid var(--primary);
-  background: rgba(99, 102, 241, 0.08);
+  border-left: 3px solid #1d4ed8;
+  background: #eff6ff;
   padding: 10px 14px;
   border-radius: 0 10px 10px 0;
   margin: 10px 0;
@@ -196,12 +196,12 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 22px;
-  border-radius: 10px;
+  padding: 10px 18px;
+  border-radius: 8px;
   border: none;
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: #15803d;
   color: #ffffff;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 

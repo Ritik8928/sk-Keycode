@@ -15,8 +15,8 @@
 
 .title {
   font-family: var(--font-jakarta), sans-serif;
-  font-size: clamp(1.8rem, 3.2vw, 2.5rem);
-  font-weight: 800;
+  font-size: clamp(1.35rem, 2.1vw, 1.75rem);
+  font-weight: 700;
 }
 
 .subtitle {
@@ -53,21 +53,21 @@
 }
 
 .catBtn {
-  padding: 8px 14px;
-  border-radius: 999px;
+  padding: 7px 13px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s, background 0.15s;
 }
 
 .catBtnActive {
-  border-color: var(--primary);
-  background: rgba(99, 102, 241, 0.16);
-  color: var(--primary);
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 .grid {
@@ -99,12 +99,13 @@
 }
 
 .badge {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(99, 102, 241, 0.14);
-  color: var(--primary);
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
 }
 
 .cardTitle {

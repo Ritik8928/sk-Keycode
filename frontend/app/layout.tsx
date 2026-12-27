@@ -40,7 +40,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${jakarta.variable} ${mono.variable} ${serif.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`light ${inter.variable} ${jakarta.variable} ${mono.variable} ${serif.variable}`}>
       <body>
         <ThemeProvider>
           <Navbar />
@@ -50,7 +50,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Footer />
           <EnquiryButton />
           <ChatWidget />
-          <Toaster richColors position="top-right" />
+          <Toaster
+            position="top-center"
+            richColors
+            closeButton
+            duration={4200}
+            expand={false}
+            visibleToasts={3}
+            offset={86}
+            mobileOffset={{ top: 76, left: 12, right: 12 }}
+            toastOptions={{
+              style: {
+                borderRadius: '12px',
+                fontSize: '0.88rem',
+                fontWeight: 500,
+                boxShadow: '0 14px 36px rgba(15, 23, 42, 0.22)',
+              },
+            }}
+          />
         </ThemeProvider>
       </body>
     </html>

@@ -57,10 +57,78 @@ async function ensureDefaultCourses() {
   }
 }
 
+/**
+ * Generates sequential User Registration IDs in format S### (e.g., S001, S002).
+ */
+async function generateNextRegistrationId() {
+  const existing = await User.find({
+    $or: [{ registrationId: { $regex: '^S\\d+$' } }, { studentId: { $regex: '^S\\d+$' } }],
+  })
+    .select({ registrationId: 1, studentId: 1 })
+    .lean();
+
+  let maxSerial = 0;
+  for (const row of existing) {
+    for (const val of [row.registrationId, row.studentId]) {
+      if (typeof val === 'string' && /^S\d+$/.test(val)) {
+        const num = Number.parseInt(val.slice(1), 10);
+        if (Number.isFinite(num) && num > maxSerial) maxSerial = num;
+      }
+    }
+  }
+
+  let serial = maxSerial + 1;
+  while (true) {
+    const candidate = `S${String(serial).padStart(3, '0')}`;
+    const exists = await User.exists({
+      $or: [{ registrationId: candidate }, { studentId: candidate }],
+    });
+    if (!exists) return candidate;
+    serial += 1;
+  }
+}
+
+/**
+ * Generates sequential Official Student IDs in format SKS-0001-2026 (serial + registration year).
+ */
+async function generateNextOfficialStudentId(year = new Date().getFullYear()) {
+  const regex = new RegExp(`^SKS-(\\d+)-${year}$`);
+  const existing = await User.find({
+    $or: [{ officialStudentId: { $regex: regex } }, { studentId: { $regex: regex } }],
+  })
+    .select({ officialStudentId: 1, studentId: 1 })
+    .lean();
+
+  let maxSerial = 0;
+  for (const row of existing) {
+    for (const val of [row.officialStudentId, row.studentId]) {
+      if (typeof val === 'string') {
+        const m = val.match(regex);
+        if (m) {
+          const num = Number.parseInt(m[1], 10);
+          if (Number.isFinite(num) && num > maxSerial) maxSerial = num;
+        }
+      }
+    }
+  }
+
+  let serial = maxSerial + 1;
+  while (true) {
+    const candidate = `SKS-${String(serial).padStart(4, '0')}-${year}`;
+    const exists = await User.exists({
+      $or: [{ officialStudentId: candidate }, { studentId: candidate }],
+    });
+    if (!exists) return candidate;
+    serial += 1;
+  }
+}
+
 async function generateNextStudentId(role = 'STUDENT') {
   const year = new Date().getFullYear();
-  const code = role === 'ADMIN' ? 'ADM' : 'SKS';
-  const prefix = `${code}-${year}-`;
+  if (role !== 'ADMIN') {
+    return generateNextOfficialStudentId(year);
+  }
+  const prefix = `ADM-${year}-`;
   const latest = await User.findOne({ studentId: { $regex: `^${prefix}\\d+$` } })
     .sort({ studentId: -1 })
     .select({ studentId: 1 })
@@ -127,9 +195,17 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
     id: userId,
     userId,
     studentId: user.studentId,
+    registrationId: user.registrationId || null,
+    officialStudentId: user.officialStudentId || null,
     adminUserId: user.adminUserId || null,
     applicationId: resolvedApplicationId,
+    firstName: user.firstName || profile?.firstName || null,
+    middleName: user.middleName || profile?.middleName || null,
+    lastName: user.lastName || profile?.lastName || null,
     name: user.name,
+    isSelfRegistered: Boolean(user.isSelfRegistered),
+    isOfficialStudent: Boolean(user.isOfficialStudent),
+    officialRegisteredAt: user.officialRegisteredAt || null,
     fatherName: profile?.fatherName || admission?.fatherName || null,
     motherName: profile?.motherName || admission?.motherName || null,
     dob: resolvedDob,
@@ -253,7 +329,12 @@ async function ensureCompanionDocs(user, extra = {}) {
       $setOnInsert: {
         userId: user._id,
         studentId: user.studentId,
+        registrationId: user.registrationId || extra.registrationId || null,
+        officialStudentId: user.officialStudentId || extra.officialStudentId || null,
         applicationId: extra.applicationId || null,
+        firstName: user.firstName || extra.firstName || null,
+        middleName: user.middleName || extra.middleName || null,
+        lastName: user.lastName || extra.lastName || null,
         fullName: user.name,
         fatherName: extra.fatherName || null,
         motherName: extra.motherName || null,
@@ -336,6 +417,8 @@ async function ensureCompanionDocs(user, extra = {}) {
 module.exports = {
   DEFAULT_COURSES,
   ensureDefaultCourses,
+  generateNextRegistrationId,
+  generateNextOfficialStudentId,
   generateNextStudentId,
   buildComposedUser,
   loadFullUserByObjectId,

@@ -8,6 +8,10 @@ const { z } = require('zod');
 
 const { connectDB, getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
 const {
+  Activity,
+  AdmissionApplication,
+  Enquiry,
+  Notification,
   User,
   StudentProfile,
   Portfolio,
@@ -22,6 +26,7 @@ const {
 } = require('../../shared/models');
 const {
   authenticateToken,
+  optionalAuth,
   requireAdmin,
   isOwnerOrAdmin,
   createSessionForUser,
@@ -31,11 +36,18 @@ const {
 } = require('../../shared/authMiddleware');
 const {
   ensureDefaultCourses,
+  generateNextRegistrationId,
+  generateNextOfficialStudentId,
   generateNextStudentId,
   buildComposedUser,
   loadFullUserByObjectId,
   ensureCompanionDocs,
 } = require('../../shared/studentServiceHelpers');
+const {
+  createAnnouncementNotification,
+  buildNotificationFilterForUser,
+  serializeNotification,
+} = require('../../shared/notificationHelpers');
 const { sendBrevoEmail, maskEmail, escapeHtml } = require('../../shared/brevoMailer');
 
 const app = express();
@@ -109,6 +121,15 @@ const forgotPwRateLimiter = createRateLimiter({
   message: 'Too many password recovery attempts. Please wait 15 minutes before trying again.',
 });
 
+const registerRateLimiter = createRateLimiter({
+  keyPrefix: 'register',
+  windowMs: 15 * 60 * 1000,
+  maxPerTarget: 8,
+  maxPerIp: 25,
+  targetFn: (req) => req.body?.email || 'anon',
+  message: 'Too many signup verification attempts. Please wait 15 minutes before trying again.',
+});
+
 function validateStrongAdminPassword(pw) {
   if (typeof pw !== 'string' || pw.length < 8 || pw.length > 128) {
     return 'Password must be between 8 and 128 characters.';
@@ -144,6 +165,10 @@ function normalizePhone(rawPhone) {
   return digits;
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function getAdminConfig() {
   return {
     fixedAdminUserId: (process.env.ADMIN_USER_ID || 'AdminSK4679').trim(),
@@ -152,27 +177,65 @@ function getAdminConfig() {
   };
 }
 
-const registerSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters').max(120),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
-  course: z.string().optional(),
-  batchTiming: z.string().optional(),
-  phone: z.string().optional().nullable(),
-  whatsapp: z.string().optional().nullable(),
-  city: z.string().optional().nullable(),
-  state: z.string().optional().nullable(),
-  pincode: z.string().optional().nullable(),
-  address: z.string().optional().nullable(),
-  fatherName: z.string().optional().nullable(),
-  motherName: z.string().optional().nullable(),
-  dob: z.string().optional().nullable(),
-  gender: z.string().optional().nullable(),
-  education: z.string().optional().nullable(),
-  source: z.string().optional().nullable(),
-  admissionMessage: z.string().optional().nullable(),
-  applicationId: z.string().optional().nullable(),
-});
+const registerSchema = z
+  .object({
+    firstName: z.string().trim().max(50).optional().nullable(),
+    middleName: z.string().trim().max(50).optional().nullable(),
+    lastName: z.string().trim().max(50).optional().nullable(),
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
+    email: z.string().trim().email('Invalid email address'),
+    password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+    confirmPassword: z.string().optional(),
+    course: z.string().optional(),
+    batchTiming: z.string().optional(),
+    phone: z.string().optional().nullable(),
+    whatsapp: z.string().optional().nullable(),
+    city: z.string().optional().nullable(),
+    state: z.string().optional().nullable(),
+    pincode: z.string().optional().nullable(),
+    address: z.string().optional().nullable(),
+    fatherName: z.string().optional().nullable(),
+    motherName: z.string().optional().nullable(),
+    dob: z.string().optional().nullable(),
+    gender: z.string().optional().nullable(),
+    education: z.string().optional().nullable(),
+    source: z.string().optional().nullable(),
+    admissionMessage: z.string().optional().nullable(),
+    applicationId: z.string().optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.confirmPassword !== undefined && data.confirmPassword !== data.password) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Passwords do not match',
+        path: ['confirmPassword'],
+      });
+    }
+    if (data.dob) {
+      const dobDate = new Date(data.dob);
+      if (Number.isNaN(dobDate.getTime()) || dobDate > new Date()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Please enter a valid date of birth',
+          path: ['dob'],
+        });
+      }
+    }
+  });
+
+function validatePublicRegistrationPayload(d) {
+  const normalizedPhone = normalizePhone(d.phone);
+  if (!d.phone || !normalizedPhone || normalizedPhone.length < 10 || normalizedPhone.length > 15) {
+    return 'Please enter a valid 10-digit mobile number';
+  }
+  if (d.dob !== undefined && d.dob !== null && String(d.dob).trim() !== '') {
+    const dobDate = new Date(d.dob);
+    if (Number.isNaN(dobDate.getTime()) || dobDate > new Date()) {
+      return 'Please enter a valid date of birth';
+    }
+  }
+  return null;
+}
 
 const loginSchema = z.object({
   identifier: z.string().min(1, 'Email or User ID is required').optional(),
@@ -307,7 +370,13 @@ async function seedDefaultAccountsIfEmpty() {
   const studentHash = await bcrypt.hash('Student@123', 12);
 
   const aarav = await User.create({
-    studentId: 'SKS-2026-00001',
+    studentId: 'SKS-0001-2026',
+    officialStudentId: 'SKS-0001-2026',
+    isSelfRegistered: false,
+    isOfficialStudent: true,
+    officialRegisteredAt: new Date(),
+    firstName: 'Aarav',
+    lastName: 'Sharma',
     name: 'Aarav Sharma',
     email: 'aarav@skclasses.com',
     passwordHash: studentHash,
@@ -315,7 +384,10 @@ async function seedDefaultAccountsIfEmpty() {
     status: 'ACTIVE',
   });
   await ensureCompanionDocs(aarav, {
-    applicationId: 'SKC-2026-00001',
+    applicationId: 'APP00001',
+    officialStudentId: 'SKS-0001-2026',
+    firstName: 'Aarav',
+    lastName: 'Sharma',
     fatherName: 'Rajesh Sharma',
     motherName: 'Sunita Sharma',
     dob: '2004-05-14',
@@ -339,7 +411,13 @@ async function seedDefaultAccountsIfEmpty() {
   });
 
   const riya = await User.create({
-    studentId: 'SKS-2026-00002',
+    studentId: 'SKS-0002-2026',
+    officialStudentId: 'SKS-0002-2026',
+    isSelfRegistered: false,
+    isOfficialStudent: true,
+    officialRegisteredAt: new Date(),
+    firstName: 'Riya',
+    lastName: 'Verma',
     name: 'Riya Verma',
     email: 'riya@skclasses.com',
     passwordHash: studentHash,
@@ -347,7 +425,10 @@ async function seedDefaultAccountsIfEmpty() {
     status: 'ACTIVE',
   });
   await ensureCompanionDocs(riya, {
-    applicationId: 'SKC-2026-00002',
+    applicationId: 'APP00002',
+    officialStudentId: 'SKS-0002-2026',
+    firstName: 'Riya',
+    lastName: 'Verma',
     fatherName: 'Suresh Verma',
     motherName: 'Meena Verma',
     dob: '2004-06-15',
@@ -370,6 +451,20 @@ async function seedDefaultAccountsIfEmpty() {
   });
 }
 
+function splitNameParts(fullName, explicit = {}) {
+  const cleanFull = String(fullName || '').trim();
+  const tokens = cleanFull.split(/\s+/).filter(Boolean);
+  const firstName =
+    (explicit.firstName && String(explicit.firstName).trim()) || tokens[0] || cleanFull;
+  const lastName =
+    (explicit.lastName && String(explicit.lastName).trim()) ||
+    (tokens.length > 1 ? tokens[tokens.length - 1] : null);
+  const middleName =
+    (explicit.middleName && String(explicit.middleName).trim()) ||
+    (tokens.length > 2 ? tokens.slice(1, -1).join(' ') : null);
+  return { firstName, middleName, lastName };
+}
+
 app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
@@ -385,13 +480,21 @@ async function createRegisteredStudentAccount(d, req, res) {
   const normalizedWhatsapp = normalizePhone(d.whatsapp) || normalizedPhone;
   const passwordHash = await bcrypt.hash(d.password, 12);
   const chosenCourse = d.course || null;
+  const { firstName, middleName, lastName } = splitNameParts(d.name, d);
 
   let userDoc = null;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const studentId = await generateNextStudentId('STUDENT');
+    const registrationId = await generateNextRegistrationId();
     try {
       userDoc = await User.create({
-        studentId,
+        studentId: registrationId,
+        registrationId,
+        officialStudentId: null,
+        isSelfRegistered: true,
+        isOfficialStudent: false,
+        firstName,
+        middleName,
+        lastName,
         name: d.name.trim(),
         email: normalizedEmail,
         passwordHash,
@@ -403,7 +506,7 @@ async function createRegisteredStudentAccount(d, req, res) {
       });
       break;
     } catch (err) {
-      if (err?.code === 11000 && err?.keyPattern?.studentId && attempt < 4) {
+      if (err?.code === 11000 && (err?.keyPattern?.studentId || err?.keyPattern?.registrationId) && attempt < 4) {
         continue;
       }
       throw err;
@@ -411,6 +514,10 @@ async function createRegisteredStudentAccount(d, req, res) {
   }
 
   await ensureCompanionDocs(userDoc, {
+    registrationId: userDoc.registrationId,
+    firstName,
+    middleName,
+    lastName,
     applicationId: d.applicationId || null,
     fatherName: d.fatherName || null,
     motherName: d.motherName || null,
@@ -427,6 +534,13 @@ async function createRegisteredStudentAccount(d, req, res) {
     education: d.education || null,
     source: d.source || null,
     admissionMessage: d.admissionMessage || null,
+  });
+  await Activity.create({
+    type: 'STUDENT_REGISTERED',
+    description: `${userDoc.name} created a user account (${userDoc.registrationId})`,
+    relatedRecordId: userDoc._id.toString(),
+    actorUserId: userDoc._id,
+    actorRole: 'STUDENT',
   });
 
   const token = await createSessionForUser(userDoc, req, res);
@@ -445,21 +559,28 @@ async function checkRegistrationDuplicates(d) {
     return { status: 400, error: 'Please enter a valid 10-digit mobile number' };
   }
   if (normalizedPhone) {
-    const existingPhone = await StudentProfile.exists({ phone: normalizedPhone });
-    if (existingPhone) {
+    const [existingProfilePhone, existingPortfolioPhone] = await Promise.all([
+      StudentProfile.exists({ phone: normalizedPhone }),
+      Portfolio.exists({ 'contactInfo.phone': normalizedPhone }),
+    ]);
+    if (existingProfilePhone || existingPortfolioPhone) {
       return { status: 409, error: 'An account with this mobile number already exists' };
     }
   }
   return null;
 }
 
-app.post('/api/auth/register/send-otp', async (req, res) => {
+app.post('/api/auth/register/send-otp', registerRateLimiter, async (req, res) => {
   try {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0].message, issues: parsed.error.issues });
     }
     const d = parsed.data;
+    const publicErr = validatePublicRegistrationPayload(d);
+    if (publicErr) {
+      return res.status(400).json({ error: publicErr });
+    }
     const normalizedEmail = d.email.toLowerCase().trim();
 
     const dupErr = await checkRegistrationDuplicates(d);
@@ -519,7 +640,7 @@ app.post('/api/auth/register/send-otp', async (req, res) => {
   }
 });
 
-app.post('/api/auth/register/verify-otp', async (req, res) => {
+app.post('/api/auth/register/verify-otp', registerRateLimiter, async (req, res) => {
   try {
     const otp = String(req.body?.otp || '').trim();
     if (!/^\d{6}$/.test(otp)) {
@@ -530,6 +651,10 @@ app.post('/api/auth/register/verify-otp', async (req, res) => {
       return res.status(400).json({ error: parsed.error.issues[0].message, issues: parsed.error.issues });
     }
     const d = parsed.data;
+    const publicErr = validatePublicRegistrationPayload(d);
+    if (publicErr) {
+      return res.status(400).json({ error: publicErr });
+    }
     const normalizedEmail = d.email.toLowerCase().trim();
 
     const dupErr = await checkRegistrationDuplicates(d);
@@ -556,6 +681,9 @@ app.post('/api/auth/register/verify-otp', async (req, res) => {
     return res.status(201).json({ ...result, emailVerified: true });
   } catch (err) {
     console.error('Register verify-otp error:', err);
+    if (err?.code === 11000 && err?.keyPattern?.email) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
     return res.status(500).json({ error: 'Failed to verify OTP and complete sign up' });
   }
 });
@@ -586,10 +714,17 @@ app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
         $or: [{ adminUserId: rawId }, { studentId: rawId }, { studentId: rawId.toUpperCase() }],
       });
     } else {
+      const upper = rawId.toUpperCase();
       user = rawId.includes('@')
         ? await User.findOne({ email: rawId.toLowerCase() })
         : await User.findOne({
-            $or: [{ studentId: rawId.toUpperCase() }, { studentId: rawId }, { adminUserId: rawId }],
+            $or: [
+              { studentId: upper },
+              { registrationId: upper },
+              { officialStudentId: upper },
+              { studentId: rawId },
+              { adminUserId: rawId },
+            ],
           });
       if (loginType === 'STUDENT' && user && user.role === 'ADMIN') {
         return res.status(403).json({ error: 'Please use the Admin Login option to sign in as administrator.' });
@@ -647,10 +782,17 @@ app.post('/api/auth/forgot-password', forgotPwRateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Email or Student ID is required' });
     }
 
+    const upperRaw = rawId.toUpperCase();
     const user = rawId.includes('@')
       ? await User.findOne({ email: rawId.toLowerCase() })
       : await User.findOne({
-          $or: [{ studentId: rawId.toUpperCase() }, { studentId: rawId }, { adminUserId: rawId }],
+          $or: [
+            { studentId: upperRaw },
+            { registrationId: upperRaw },
+            { officialStudentId: upperRaw },
+            { studentId: rawId },
+            { adminUserId: rawId },
+          ],
         });
 
     if (user && user.role === 'ADMIN') {
@@ -734,9 +876,12 @@ app.post('/api/auth/verify-otp', forgotPwRateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Valid Email/Student ID and 6-digit OTP are required' });
     }
 
+    const upperRaw = rawId.toUpperCase();
     const user = rawId.includes('@')
       ? await User.findOne({ email: rawId.toLowerCase() })
-      : await User.findOne({ studentId: rawId.toUpperCase() });
+      : await User.findOne({
+          $or: [{ studentId: upperRaw }, { registrationId: upperRaw }, { officialStudentId: upperRaw }],
+        });
 
     if (!user || user.status !== 'ACTIVE') {
       return res.status(400).json({ error: 'Invalid or expired OTP' });
@@ -794,9 +939,13 @@ app.post('/api/auth/reset-password', forgotPwRateLimiter, async (req, res) => {
     if (token) {
       resetDoc = await PasswordResetToken.findOne({ tokenHash: hashResetToken(token) });
     } else if (rawId && /^\d{6}$/.test(otp)) {
+      const upperRaw = rawId.toUpperCase();
       const targetUser = rawId.includes('@')
         ? await User.findOne({ email: rawId.toLowerCase() }, { _id: 1 }).lean()
-        : await User.findOne({ studentId: rawId.toUpperCase() }, { _id: 1 }).lean();
+        : await User.findOne(
+            { $or: [{ studentId: upperRaw }, { registrationId: upperRaw }, { officialStudentId: upperRaw }] },
+            { _id: 1 }
+          ).lean();
       if (targetUser) {
         resetDoc = await PasswordResetToken.findOne({
           userId: targetUser._id,
@@ -1087,21 +1236,44 @@ async function upsertGoogleAuthenticatedUser(
   const randomSecret = crypto.randomBytes(24).toString('hex');
   const passwordHash = await bcrypt.hash(randomSecret, 12);
   const chosenCourse = course || null;
-  const studentId = await generateNextStudentId('STUDENT');
+  const { firstName, middleName, lastName } = splitNameParts(name);
 
-  const createdUser = await User.create({
-    studentId,
-    name,
-    email,
-    passwordHash,
-    authProvider: 'google',
-    hasPassword: false,
-    role: 'STUDENT',
-    status: 'ACTIVE',
-    lastLoginAt: new Date(),
-  });
+  let createdUser = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const registrationId = await generateNextRegistrationId();
+    try {
+      createdUser = await User.create({
+        studentId: registrationId,
+        registrationId,
+        officialStudentId: null,
+        isSelfRegistered: true,
+        isOfficialStudent: false,
+        firstName,
+        middleName,
+        lastName,
+        name,
+        email,
+        passwordHash,
+        authProvider: 'google',
+        hasPassword: false,
+        role: 'STUDENT',
+        status: 'ACTIVE',
+        lastLoginAt: new Date(),
+      });
+      break;
+    } catch (err) {
+      if (err?.code === 11000 && (err?.keyPattern?.studentId || err?.keyPattern?.registrationId) && attempt < 4) {
+        continue;
+      }
+      throw err;
+    }
+  }
 
   await ensureCompanionDocs(createdUser, {
+    registrationId: createdUser.registrationId,
+    firstName,
+    middleName,
+    lastName,
     profilePhoto: picture || '',
     course: chosenCourse,
     batchTiming: batchTiming || null,
@@ -1111,6 +1283,13 @@ async function upsertGoogleAuthenticatedUser(
     bio: '',
     skills: [],
     programmingLanguages: [],
+  });
+  await Activity.create({
+    type: 'STUDENT_REGISTERED',
+    description: `${createdUser.name} created a user account with Google (${createdUser.registrationId})`,
+    relatedRecordId: createdUser._id.toString(),
+    actorUserId: createdUser._id,
+    actorRole: 'STUDENT',
   });
 
   const token = await createSessionForUser(createdUser, req, res, { rememberMe: true });
@@ -1348,6 +1527,22 @@ app.post('/api/auth/google', async (req, res) => {
   }
 });
 
+app.get('/api/auth/session', optionalAuth, async (req, res) => {
+  try {
+    if (!req.user?.userId) {
+      return res.json({ authenticated: false, user: null });
+    }
+    const fullUser = await loadFullUserByObjectId(req.user.userId);
+    if (!fullUser) {
+      return res.json({ authenticated: false, user: null });
+    }
+    return res.json({ authenticated: true, user: fullUser });
+  } catch (err) {
+    console.error('Session check error:', err);
+    return res.json({ authenticated: false, user: null });
+  }
+});
+
 app.get('/api/auth/me', authenticateToken, async (req, res) => {
   try {
     const fullUser = await loadFullUserByObjectId(req.user.userId);
@@ -1380,6 +1575,7 @@ async function handleUpdateOwnPortfolio(req, res) {
     await ensureCompanionDocs(userDoc);
 
     const setFields = {};
+    const profileSync = {};
     if (d.profilePhoto !== undefined) setFields.profilePhoto = d.profilePhoto.trim();
     if (d.headline !== undefined) setFields.headline = d.headline.trim();
     if (d.portfolioDescription !== undefined || d.bio !== undefined) {
@@ -1397,15 +1593,56 @@ async function handleUpdateOwnPortfolio(req, res) {
     if (Array.isArray(d.educationDetails)) {
       setFields.educationDetails = d.educationDetails;
     }
-    if (d.phone !== undefined) setFields['contactInfo.phone'] = (d.phone || '').trim();
-    if (d.whatsapp !== undefined) setFields['contactInfo.whatsapp'] = (d.whatsapp || '').trim();
-    if (d.city !== undefined) setFields['contactInfo.city'] = (d.city || '').trim();
-    if (d.state !== undefined) setFields['contactInfo.state'] = (d.state || '').trim();
+    if (d.phone !== undefined) {
+      const rawPhone = String(d.phone || '').trim();
+      const nextPhone = normalizePhone(rawPhone);
+      if (rawPhone && (!nextPhone || nextPhone.length < 10 || nextPhone.length > 15)) {
+        return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number' });
+      }
+      if (nextPhone) {
+        const phoneClash = await StudentProfile.exists({ phone: nextPhone, userId: { $ne: userDoc._id } });
+        if (phoneClash) {
+          return res.status(409).json({ error: 'Another student account already uses this mobile number' });
+        }
+      }
+      setFields['contactInfo.phone'] = nextPhone || '';
+      profileSync.phone = nextPhone || null;
+    }
+    if (d.whatsapp !== undefined) {
+      const rawWa = String(d.whatsapp || '').trim();
+      const nextWa = normalizePhone(rawWa) || rawWa;
+      setFields['contactInfo.whatsapp'] = nextWa;
+      profileSync.whatsapp = nextWa || null;
+    }
+    if (d.city !== undefined) {
+      const nextCity = String(d.city || '').trim();
+      setFields['contactInfo.city'] = nextCity;
+      profileSync.city = nextCity || null;
+    }
+    if (d.state !== undefined) {
+      const nextState = String(d.state || '').trim();
+      setFields['contactInfo.state'] = nextState;
+      profileSync.state = nextState || null;
+    }
     if (d.githubUrl !== undefined) setFields['contactInfo.githubUrl'] = (d.githubUrl || '').trim();
     if (d.linkedinUrl !== undefined) setFields['contactInfo.linkedinUrl'] = (d.linkedinUrl || '').trim();
     if (d.websiteUrl !== undefined) setFields['contactInfo.websiteUrl'] = (d.websiteUrl || '').trim();
 
-    await Portfolio.updateOne({ userId: userDoc._id }, { $set: setFields });
+    if (Object.keys(setFields).length > 0) {
+      await Portfolio.updateOne({ userId: userDoc._id }, { $set: setFields });
+    }
+    if (Object.keys(profileSync).length > 0) {
+      await StudentProfile.updateOne({ userId: userDoc._id }, { $set: profileSync });
+    }
+    if (Object.keys(setFields).length > 0 || Object.keys(profileSync).length > 0) {
+      await Activity.create({
+        type: 'STUDENT_DETAILS_UPDATED',
+        description: `${userDoc.name} updated their profile details`,
+        relatedRecordId: userDoc._id.toString(),
+        actorUserId: req.user.userId,
+        actorRole: req.user.role,
+      });
+    }
 
     const fullUser = await loadFullUserByObjectId(userDoc._id);
     return res.json({ user: fullUser, portfolio: fullUser });
@@ -1549,37 +1786,65 @@ app.delete('/api/auth/projects/:id', authenticateToken, async (req, res) => {
 /**
  * STRICT PRIVACY: Student Directory is accessible ONLY to Admin.
  */
+async function composeUsersBatch(users) {
+  if (!users || users.length === 0) return [];
+  const userIds = users.map((u) => u._id);
+  const [profiles, portfolios, projects, progresses, admissions] = await Promise.all([
+    StudentProfile.find({ userId: { $in: userIds } }).lean(),
+    Portfolio.find({ userId: { $in: userIds } }).lean(),
+    Project.find({ userId: { $in: userIds } }).lean(),
+    StudentProgress.find({ userId: { $in: userIds } }).lean(),
+    AdmissionApplication.find({ submittedByUserId: { $in: userIds } })
+      .sort({ status: 1, submittedAt: -1 })
+      .lean(),
+  ]);
+
+  const profileMap = new Map(profiles.map((p) => [p.userId.toString(), p]));
+  const portfolioMap = new Map(portfolios.map((p) => [p.userId.toString(), p]));
+  const progressMap = new Map(progresses.map((p) => [p.userId.toString(), p]));
+  const admissionMap = new Map();
+  for (const adm of admissions) {
+    if (adm.submittedByUserId) {
+      const k = adm.submittedByUserId.toString();
+      if (!admissionMap.has(k)) admissionMap.set(k, adm);
+    }
+  }
+  const projectMap = new Map();
+  for (const pr of projects) {
+    const k = pr.userId.toString();
+    if (!projectMap.has(k)) projectMap.set(k, []);
+    projectMap.get(k).push(pr);
+  }
+
+  return users.map((u) => {
+    const uid = u._id.toString();
+    return buildComposedUser(
+      u,
+      profileMap.get(uid),
+      portfolioMap.get(uid),
+      projectMap.get(uid) || [],
+      progressMap.get(uid),
+      admissionMap.get(uid) || null
+    );
+  });
+}
+
+function normalizeEnquiryStatusForDashboard(status) {
+  const value = String(status || '').trim().toUpperCase();
+  if (value === 'NEW') return 'PENDING';
+  if (value === 'CONTACTED') return 'IN_PROGRESS';
+  if (value === 'CONVERTED' || value === 'CLOSED') return 'RESOLVED';
+  if (['PENDING', 'IN_PROGRESS', 'RESOLVED'].includes(value)) return value;
+  return 'PENDING';
+}
+
 app.get('/api/students/directory', authenticateToken, requireAdmin, async (_req, res) => {
   try {
-    const users = await User.find({ role: 'STUDENT' }).sort({ createdAt: -1 }).lean();
-    const userIds = users.map((u) => u._id);
-    const [profiles, portfolios, projects, progresses] = await Promise.all([
-      StudentProfile.find({ userId: { $in: userIds } }).lean(),
-      Portfolio.find({ userId: { $in: userIds } }).lean(),
-      Project.find({ userId: { $in: userIds } }).lean(),
-      StudentProgress.find({ userId: { $in: userIds } }).lean(),
-    ]);
-
-    const profileMap = new Map(profiles.map((p) => [p.userId.toString(), p]));
-    const portfolioMap = new Map(portfolios.map((p) => [p.userId.toString(), p]));
-    const progressMap = new Map(progresses.map((p) => [p.userId.toString(), p]));
-    const projectMap = new Map();
-    for (const pr of projects) {
-      const k = pr.userId.toString();
-      if (!projectMap.has(k)) projectMap.set(k, []);
-      projectMap.get(k).push(pr);
-    }
-
-    const students = users.map((u) => {
-      const uid = u._id.toString();
-      return buildComposedUser(
-        u,
-        profileMap.get(uid),
-        portfolioMap.get(uid),
-        projectMap.get(uid) || [],
-        progressMap.get(uid)
-      );
-    });
+    // SK Community displays ONLY students officially registered by Admin via New Student Register
+    const users = await User.find({ role: 'STUDENT', isOfficialStudent: true })
+      .sort({ officialRegisteredAt: -1, createdAt: -1 })
+      .lean();
+    const students = await composeUsersBatch(users);
     return res.json({ students });
   } catch (err) {
     console.error('Directory error:', err);
@@ -1589,18 +1854,25 @@ app.get('/api/students/directory', authenticateToken, requireAdmin, async (_req,
 
 /**
  * STRICT PRIVACY: Personal Portfolio by Student ID is ONLY viewable by:
- * 1) The owning student themselves (matching studentId/userId), OR
+ * 1) The owning student themselves (matching studentId/registrationId/officialStudentId/userId), OR
  * 2) Admin (role === 'ADMIN')
  */
 app.get('/api/portfolio/:studentId', authenticateToken, async (req, res) => {
   try {
     const sid = req.params.studentId.trim().toUpperCase();
-    const user = await User.findOne({ studentId: sid }).lean();
+    const user = await User.findOne({
+      $or: [{ studentId: sid }, { registrationId: sid }, { officialStudentId: sid }],
+    }).lean();
     if (!user) {
       return res.status(404).json({ error: 'Student portfolio not found' });
     }
 
-    if (!isOwnerOrAdmin(req.user, user._id.toString()) && !isOwnerOrAdmin(req.user, user.studentId)) {
+    if (
+      !isOwnerOrAdmin(req.user, user._id.toString()) &&
+      !isOwnerOrAdmin(req.user, user.studentId) &&
+      !isOwnerOrAdmin(req.user, user.registrationId) &&
+      !isOwnerOrAdmin(req.user, user.officialStudentId)
+    ) {
       return res.status(403).json({
         error: 'Access denied: A student portfolio can only be viewed by its owner or SK Classes Admin.',
       });
@@ -1615,40 +1887,391 @@ app.get('/api/portfolio/:studentId', authenticateToken, async (req, res) => {
 });
 
 /**
+ * Student Notification Endpoints
+ */
+app.get('/api/notifications', authenticateToken, async (req, res) => {
+  try {
+    const filter = buildNotificationFilterForUser(req.user);
+    const docs = await Notification.find(filter).sort({ createdAt: -1 }).limit(50).lean();
+    const notifications = docs.map((doc) => serializeNotification(doc, req.user.userId));
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    return res.json({ notifications, unreadCount });
+  } catch (err) {
+    console.error('Load notifications error:', err);
+    return res.status(500).json({ error: 'Failed to load notifications' });
+  }
+});
+
+app.patch('/api/notifications/:id/read', authenticateToken, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid notification ID' });
+    }
+    const visibility = buildNotificationFilterForUser(req.user);
+    const updated = await Notification.findOneAndUpdate(
+      { _id: req.params.id, ...visibility },
+      { $addToSet: { readByUserIds: req.user.userId } },
+      { new: true }
+    ).lean();
+    if (!updated) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+    const allDocs = await Notification.find(visibility).select({ readByUserIds: 1 }).lean();
+    const uid = String(req.user.userId);
+    const unreadCount = allDocs.filter(
+      (d) => !(Array.isArray(d.readByUserIds) && d.readByUserIds.some((id) => id.toString() === uid))
+    ).length;
+    return res.json({
+      notification: serializeNotification(updated, req.user.userId),
+      unreadCount,
+    });
+  } catch (err) {
+    console.error('Mark notification read error:', err);
+    return res.status(500).json({ error: 'Failed to mark notification as read' });
+  }
+});
+
+app.post('/api/notifications/read-all', authenticateToken, async (req, res) => {
+  try {
+    const visibility = buildNotificationFilterForUser(req.user);
+    await Notification.updateMany(visibility, {
+      $addToSet: { readByUserIds: req.user.userId },
+    });
+    return res.json({ markedAll: true, unreadCount: 0 });
+  } catch (err) {
+    console.error('Mark all notifications read error:', err);
+    return res.status(500).json({ error: 'Failed to mark all notifications as read' });
+  }
+});
+
+/**
  * Admin Routes (JWT Session + ADMIN role)
  */
+const SELF_REGISTERED_FILTER = {
+  role: 'STUDENT',
+  $or: [
+    { isSelfRegistered: true },
+    { isSelfRegistered: { $exists: false }, isOfficialStudent: { $ne: true } },
+  ],
+};
+
+app.get('/api/auth/admin/registrations', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    const status = String(req.query.status || '').trim().toUpperCase();
+    const dateFrom = String(req.query.dateFrom || '').trim();
+    const dateTo = String(req.query.dateTo || '').trim();
+    if (status && !['ACTIVE', 'INACTIVE', 'SUSPENDED'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid account status' });
+    }
+
+    const andConditions = [SELF_REGISTERED_FILTER];
+    if (status) andConditions.push({ status });
+    if (dateFrom || dateTo) {
+      const createdRange = {};
+      if (dateFrom) {
+        const start = new Date(`${dateFrom}T00:00:00.000Z`);
+        if (Number.isNaN(start.getTime())) {
+          return res.status(400).json({ error: 'Invalid start date' });
+        }
+        createdRange.$gte = start;
+      }
+      if (dateTo) {
+        const end = new Date(`${dateTo}T23:59:59.999Z`);
+        if (Number.isNaN(end.getTime())) {
+          return res.status(400).json({ error: 'Invalid end date' });
+        }
+        createdRange.$lte = end;
+      }
+      andConditions.push({ createdAt: createdRange });
+    }
+    if (q) {
+      const match = new RegExp(escapeRegExp(q), 'i');
+      andConditions.push({
+        $or: [
+          { name: match },
+          { firstName: match },
+          { lastName: match },
+          { email: match },
+          { registrationId: match },
+          { studentId: match },
+        ],
+      });
+    }
+
+    const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+    const users = await User.find(filter).sort({ createdAt: -1 }).lean();
+    const composed = await composeUsersBatch(users);
+    const registrations = composed.map((student) => ({
+      ...student,
+      registrationId: student.registrationId || student.studentId,
+      registeredAt: student.createdAt,
+    }));
+
+    return res.json({ registrations });
+  } catch (err) {
+    console.error('Admin registrations error:', err);
+    return res.status(500).json({ error: 'Failed to load registrations' });
+  }
+});
+
+app.get('/api/auth/admin/dashboard', authenticateToken, requireAdmin, async (_req, res) => {
+  try {
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
+    const [
+      totalRegistrations,
+      officialStudents,
+      activeStudents,
+      totalContactEnquiries,
+      pendingContactEnquiries,
+      inProgressContactEnquiries,
+      resolvedContactEnquiries,
+      totalJoinUs,
+      pendingJoinUs,
+      approvedJoinUs,
+      rejectedJoinUs,
+      registrationMonths,
+      officialStudentMonths,
+      enquiryMonths,
+      joinUsMonths,
+      recentRegistrations,
+      recentEnquiriesRaw,
+      recentAdmissionsRaw,
+    ] = await Promise.all([
+      User.countDocuments(SELF_REGISTERED_FILTER),
+      User.countDocuments({ role: 'STUDENT', isOfficialStudent: true }),
+      User.countDocuments({ role: 'STUDENT', isOfficialStudent: true, status: 'ACTIVE' }),
+      Enquiry.countDocuments({}),
+      Enquiry.countDocuments({ status: { $in: ['PENDING', 'NEW'] } }),
+      Enquiry.countDocuments({ status: { $in: ['IN_PROGRESS', 'CONTACTED'] } }),
+      Enquiry.countDocuments({ status: { $in: ['RESOLVED', 'CONVERTED', 'CLOSED'] } }),
+      AdmissionApplication.countDocuments({}),
+      AdmissionApplication.countDocuments({ status: { $in: ['IN_PROCESS', 'PENDING'] } }),
+      AdmissionApplication.countDocuments({ status: 'APPROVED' }),
+      AdmissionApplication.countDocuments({ status: 'REJECTED' }),
+      User.aggregate([
+        { $match: { ...SELF_REGISTERED_FILTER, createdAt: { $gte: monthStart } } },
+        {
+          $group: {
+            _id: { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      User.aggregate([
+        { $match: { role: 'STUDENT', isOfficialStudent: true, createdAt: { $gte: monthStart } } },
+        {
+          $group: {
+            _id: { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      Enquiry.aggregate([
+        { $match: { createdAt: { $gte: monthStart } } },
+        {
+          $group: {
+            _id: { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      AdmissionApplication.aggregate([
+        { $match: { submittedAt: { $gte: monthStart } } },
+        {
+          $group: {
+            _id: { year: { $year: '$submittedAt' }, month: { $month: '$submittedAt' } },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      User.find(SELF_REGISTERED_FILTER)
+        .select('_id studentId registrationId firstName middleName lastName name email status createdAt')
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+      Enquiry.find({})
+        .select('_id name email phone subject course status createdAt')
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+      AdmissionApplication.find({})
+        .select('_id applicationId fullName email mobile course batchTiming status submittedAt')
+        .sort({ submittedAt: -1 })
+        .limit(5)
+        .lean(),
+    ]);
+
+    const countsByMonth = (rows) =>
+      new Map(rows.map((row) => [`${row._id.year}-${String(row._id.month).padStart(2, '0')}`, row.count]));
+    const registrationCounts = countsByMonth(registrationMonths);
+    const officialCounts = countsByMonth(officialStudentMonths);
+    const enquiryCounts = countsByMonth(enquiryMonths);
+    const joinUsCounts = countsByMonth(joinUsMonths);
+    const monthly = [];
+    for (let offset = 0; offset < 12; offset += 1) {
+      const date = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + offset, 1));
+      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+      monthly.push({
+        month: key,
+        label: date.toLocaleString('en', { month: 'short', timeZone: 'UTC' }),
+        registrations: registrationCounts.get(key) || 0,
+        officialStudents: officialCounts.get(key) || 0,
+        enquiries: (enquiryCounts.get(key) || 0) + (joinUsCounts.get(key) || 0),
+        joinUs: joinUsCounts.get(key) || 0,
+      });
+    }
+
+    const totalEnquiries = totalJoinUs + totalContactEnquiries;
+    const pendingEnquiries = pendingJoinUs + pendingContactEnquiries;
+    const resolvedEnquiries = approvedJoinUs + rejectedJoinUs + resolvedContactEnquiries;
+
+    return res.json({
+      metrics: {
+        totalRegistrations,
+        officialStudents,
+        activeStudents,
+        totalEnquiries,
+        pendingEnquiries,
+        inProgressEnquiries: inProgressContactEnquiries,
+        resolvedEnquiries,
+        newEnquiries: pendingEnquiries,
+        convertedEnquiries: resolvedEnquiries,
+        totalJoinUs,
+        pendingJoinUs,
+        approvedJoinUs,
+        rejectedJoinUs,
+      },
+      enquiryStats: {
+        pending: pendingEnquiries,
+        approved: approvedJoinUs,
+        rejected: rejectedJoinUs,
+        inProgress: inProgressContactEnquiries,
+        resolved: resolvedContactEnquiries,
+      },
+      monthly,
+      recentRegistrations: recentRegistrations.map((user) => ({
+        ...user,
+        id: user._id.toString(),
+        registrationId: user.registrationId || user.studentId,
+      })),
+      recentEnquiries: recentEnquiriesRaw.map((enquiry) => ({
+        ...enquiry,
+        id: enquiry._id.toString(),
+        subject: enquiry.subject || enquiry.course || 'General Enquiry',
+        status: normalizeEnquiryStatusForDashboard(enquiry.status),
+      })),
+      recentAdmissions: recentAdmissionsRaw.map((adm) => ({
+        ...adm,
+        id: adm._id.toString(),
+      })),
+    });
+  } catch (err) {
+    console.error('Admin dashboard error:', err);
+    return res.status(500).json({ error: 'Failed to load dashboard data' });
+  }
+});
+
+app.get('/api/auth/admin/announcements', authenticateToken, requireAdmin, async (_req, res) => {
+  try {
+    const docs = await Notification.find({ type: 'ANNOUNCEMENT' }).sort({ createdAt: -1 }).limit(100).lean();
+    return res.json({
+      announcements: docs.map((d) => ({
+        id: d._id.toString(),
+        title: d.title,
+        message: d.message,
+        priority: d.priority || 'NORMAL',
+        readCount: Array.isArray(d.readByUserIds) ? d.readByUserIds.length : 0,
+        createdAt: d.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error('Admin list announcements error:', err);
+    return res.status(500).json({ error: 'Failed to load announcements' });
+  }
+});
+
+app.post('/api/auth/admin/announcements', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const title = String(req.body?.title || '').trim();
+    const message = String(req.body?.message || '').trim();
+    const priority = String(req.body?.priority || 'NORMAL').trim().toUpperCase();
+    if (title.length < 3) {
+      return res.status(400).json({ error: 'Announcement title must be at least 3 characters' });
+    }
+    if (message.length < 5) {
+      return res.status(400).json({ error: 'Announcement message must be at least 5 characters' });
+    }
+
+    const created = await createAnnouncementNotification({
+      title,
+      message,
+      priority: ['NORMAL', 'IMPORTANT', 'URGENT'].includes(priority) ? priority : 'NORMAL',
+      adminUserId: req.user.userId,
+    });
+
+    await Activity.create({
+      type: 'ANNOUNCEMENT_PUBLISHED',
+      description: `Admin published announcement: ${created.title}`,
+      relatedRecordId: created._id.toString(),
+      actorUserId: req.user.userId,
+      actorRole: req.user.role,
+    });
+
+    return res.status(201).json({
+      announcement: {
+        id: created._id.toString(),
+        title: created.title,
+        message: created.message,
+        priority: created.priority,
+        readCount: 0,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (err) {
+    console.error('Admin create announcement error:', err);
+    return res.status(500).json({ error: 'Failed to publish announcement' });
+  }
+});
+
+app.delete('/api/auth/admin/announcements/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid announcement ID' });
+    }
+    await Notification.deleteOne({ _id: req.params.id, type: 'ANNOUNCEMENT' });
+    return res.json({ deleted: true });
+  } catch (err) {
+    console.error('Delete announcement error:', err);
+    return res.status(500).json({ error: 'Failed to delete announcement' });
+  }
+});
+
+app.get('/api/auth/admin/activities', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const parsedLimit = Number.parseInt(String(req.query.limit || '12'), 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 12;
+    const activities = await Activity.find({})
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit)
+      .lean();
+    return res.json({
+      activities: activities.map((activity) => ({ ...activity, id: activity._id.toString() })),
+    });
+  } catch (err) {
+    console.error('Admin activities error:', err);
+    return res.status(500).json({ error: 'Failed to load recent activity' });
+  }
+});
+
 app.get('/api/auth/admin/students', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const q = String(req.query.q || '').trim().toLowerCase();
-    const users = await User.find({}).sort({ createdAt: -1 }).lean();
-    const userIds = users.map((u) => u._id);
-    const [profiles, portfolios, projects, progresses] = await Promise.all([
-      StudentProfile.find({ userId: { $in: userIds } }).lean(),
-      Portfolio.find({ userId: { $in: userIds } }).lean(),
-      Project.find({ userId: { $in: userIds } }).lean(),
-      StudentProgress.find({ userId: { $in: userIds } }).lean(),
-    ]);
-
-    const profileMap = new Map(profiles.map((p) => [p.userId.toString(), p]));
-    const portfolioMap = new Map(portfolios.map((p) => [p.userId.toString(), p]));
-    const progressMap = new Map(progresses.map((p) => [p.userId.toString(), p]));
-    const projectMap = new Map();
-    for (const pr of projects) {
-      const k = pr.userId.toString();
-      if (!projectMap.has(k)) projectMap.set(k, []);
-      projectMap.get(k).push(pr);
-    }
-
-    const composed = users.map((u) => {
-      const uid = u._id.toString();
-      return buildComposedUser(
-        u,
-        profileMap.get(uid),
-        portfolioMap.get(uid),
-        projectMap.get(uid) || [],
-        progressMap.get(uid)
-      );
-    });
+    const scope = String(req.query.scope || 'official').trim().toLowerCase();
+    const filter = scope === 'all' ? {} : { role: 'STUDENT', isOfficialStudent: true };
+    const users = await User.find(filter).sort({ officialRegisteredAt: -1, createdAt: -1 }).lean();
+    const composed = await composeUsersBatch(users);
 
     const filtered = q
       ? composed.filter(
@@ -1656,6 +2279,8 @@ app.get('/api/auth/admin/students', authenticateToken, requireAdmin, async (req,
           u.name.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
           u.studentId.toLowerCase().includes(q) ||
+          (u.officialStudentId || '').toLowerCase().includes(q) ||
+          (u.registrationId || '').toLowerCase().includes(q) ||
           (u.applicationId || '').toLowerCase().includes(q) ||
           (u.course || '').toLowerCase().includes(q)
       )
@@ -1671,12 +2296,12 @@ app.get('/api/auth/admin/students', authenticateToken, requireAdmin, async (req,
 app.get('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const idParam = req.params.id.trim();
-    if (!idParam.includes('-') && !mongoose.isValidObjectId(idParam)) {
-      return res.status(400).json({ error: 'Invalid student ID' });
-    }
-    const user = idParam.includes('-')
-      ? await User.findOne({ studentId: idParam.toUpperCase() }).lean()
-      : await User.findById(idParam).lean();
+    const upper = idParam.toUpperCase();
+    const user = mongoose.isValidObjectId(idParam)
+      ? await User.findById(idParam).lean()
+      : await User.findOne({
+          $or: [{ studentId: upper }, { registrationId: upper }, { officialStudentId: upper }],
+        }).lean();
     if (!user) return res.status(404).json({ error: 'Student not found' });
 
     const [fullUser, submissions] = await Promise.all([
@@ -1698,48 +2323,162 @@ app.post('/api/auth/admin/students', authenticateToken, requireAdmin, async (req
     }
     const d = parsed.data;
     const normalizedEmail = d.email.toLowerCase().trim();
-    const existing = await User.findOne({ email: normalizedEmail }).lean();
+    const normalizedPhone = normalizePhone(d.phone);
+    const chosenCourse = d.course || 'Full Stack';
+    const batchTiming = d.batchTiming || 'Evening';
+    const { firstName, middleName, lastName } = splitNameParts(d.name, d);
+
+    const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
-      return res.status(409).json({ error: 'An account with this email already exists' });
+      if (existing.role === 'ADMIN' || existing.isOfficialStudent) {
+        return res.status(409).json({ error: 'An official student or admin account with this email already exists' });
+      }
+      // Upgrade an existing regular signup user (S###) into an Official Student (SKS-0001-2026)
+      // while preserving their Registration ID (S###) and signup visibility in Registrations.
+      let officialStudentId = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        officialStudentId = await generateNextOfficialStudentId();
+        try {
+          existing.officialStudentId = officialStudentId;
+          existing.studentId = officialStudentId;
+          existing.isOfficialStudent = true;
+          existing.officialRegisteredAt = new Date();
+          if (d.name && d.name.trim()) existing.name = d.name.trim();
+          if (firstName) existing.firstName = existing.firstName || firstName;
+          if (middleName) existing.middleName = existing.middleName || middleName;
+          if (lastName) existing.lastName = existing.lastName || lastName;
+          await existing.save();
+          break;
+        } catch (err) {
+          if (err?.code === 11000 && (err?.keyPattern?.studentId || err?.keyPattern?.officialStudentId) && attempt < 4) {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      await ensureCompanionDocs(existing, {
+        officialStudentId,
+        course: chosenCourse,
+        batchTiming,
+        city: d.city || null,
+        phone: normalizedPhone,
+      });
+      await StudentProfile.updateOne(
+        { userId: existing._id },
+        {
+          $set: {
+            studentId: officialStudentId,
+            officialStudentId,
+            course: chosenCourse,
+            batchTiming,
+            ...(d.city ? { city: d.city.trim() } : {}),
+            ...(normalizedPhone ? { phone: normalizedPhone, whatsapp: normalizedPhone } : {}),
+          },
+        }
+      );
+      await Portfolio.updateOne(
+        { userId: existing._id },
+        {
+          $set: {
+            studentId: officialStudentId,
+            studentName: existing.name,
+            ...(d.city ? { 'contactInfo.city': d.city.trim() } : {}),
+            ...(normalizedPhone ? { 'contactInfo.phone': normalizedPhone } : {}),
+          },
+        }
+      );
+      await Activity.create({
+        type: 'STUDENT_REGISTERED',
+        description: `${existing.name} was officially registered in SK Classes (${officialStudentId})`,
+        relatedRecordId: existing._id.toString(),
+        actorUserId: req.user.userId,
+        actorRole: req.user.role,
+      });
+      await Notification.create({
+        recipientUserId: existing._id,
+        recipientEmail: existing.email,
+        audience: 'USER',
+        type: 'ANNOUNCEMENT',
+        title: `Official SK Classes Student ID Assigned (${officialStudentId})`,
+        message: `Welcome ${existing.name}! You have been officially registered by SK Classes Admin for ${chosenCourse} (${batchTiming} Batch). Your Official Student ID is ${officialStudentId}.`,
+        priority: 'IMPORTANT',
+        metadata: { officialStudentId, course: chosenCourse, batchTiming },
+        createdBy: req.user.userId,
+      });
+
+      const fullUser = await loadFullUserByObjectId(existing._id);
+      return res.status(201).json({ student: fullUser, promotedFromRegistration: true });
     }
 
     const passwordHash = await bcrypt.hash(d.password, 12);
-    const chosenCourse = d.course || 'Full Stack';
-    const studentId = await generateNextStudentId('STUDENT');
-
-    const created = await User.create({
-      studentId,
-      name: d.name.trim(),
-      email: normalizedEmail,
-      passwordHash,
-      role: 'STUDENT',
-      status: 'ACTIVE',
-    });
+    let created = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const officialStudentId = await generateNextOfficialStudentId();
+      try {
+        created = await User.create({
+          studentId: officialStudentId,
+          officialStudentId,
+          registrationId: null,
+          isSelfRegistered: false,
+          isOfficialStudent: true,
+          officialRegisteredAt: new Date(),
+          firstName,
+          middleName,
+          lastName,
+          name: d.name.trim(),
+          email: normalizedEmail,
+          passwordHash,
+          role: 'STUDENT',
+          status: 'ACTIVE',
+        });
+        break;
+      } catch (err) {
+        if (err?.code === 11000 && (err?.keyPattern?.studentId || err?.keyPattern?.officialStudentId) && attempt < 4) {
+          continue;
+        }
+        throw err;
+      }
+    }
 
     await ensureCompanionDocs(created, {
+      officialStudentId: created.officialStudentId,
+      firstName,
+      middleName,
+      lastName,
       applicationId: d.applicationId || null,
       fatherName: d.fatherName || null,
       motherName: d.motherName || null,
       dob: d.dob || null,
       gender: d.gender || null,
-      phone: d.phone || null,
-      whatsapp: d.whatsapp || d.phone || null,
+      phone: normalizedPhone,
+      whatsapp: normalizePhone(d.whatsapp) || normalizedPhone,
       address: d.address || null,
       city: d.city || null,
       state: d.state || null,
       pincode: d.pincode || null,
       course: chosenCourse,
-      batchTiming: d.batchTiming || 'Evening',
+      batchTiming,
       education: d.education || null,
       source: d.source || null,
       admissionMessage: d.admissionMessage || null,
-      bio: `Enrolled in ${chosenCourse} (${d.batchTiming || 'Evening'} Batch) at SK Classes.`,
+      bio: `Enrolled in ${chosenCourse} (${batchTiming} Batch) at SK Classes.`,
+    });
+    await Activity.create({
+      type: 'STUDENT_REGISTERED',
+      description: `${created.name} was officially registered as a student by an administrator (${created.officialStudentId})`,
+      relatedRecordId: created._id.toString(),
+      actorUserId: req.user.userId,
+      actorRole: req.user.role,
     });
 
     const fullUser = await loadFullUserByObjectId(created._id);
     return res.status(201).json({ student: fullUser });
   } catch (err) {
     console.error('Admin create student error:', err);
+    if (err?.code === 11000 && err?.keyPattern?.email) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
     return res.status(500).json({ error: 'Failed to create student account' });
   }
 });
@@ -1755,15 +2494,52 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
     if (userDoc.role === 'ADMIN' || userDoc.adminUserId) {
       return res.status(403).json({ error: 'Dedicated Admin User ID and account are locked against student edits.' });
     }
+    await ensureCompanionDocs(userDoc);
+    const previousName = userDoc.name;
+    const previousEmail = userDoc.email;
+    const previousStatus = userDoc.status;
+    const previousRole = userDoc.role;
+    const [existingProfile, existingPortfolio] = await Promise.all([
+      StudentProfile.findOne({ userId: userDoc._id }).lean(),
+      Portfolio.findOne({ userId: userDoc._id }).lean(),
+    ]);
 
-    if (b.name) userDoc.name = String(b.name).trim();
-    if (b.email) {
-      const nextEmail = String(b.email).toLowerCase().trim();
+    if (b.name !== undefined) {
+      const nextName = String(b.name || '').trim();
+      if (nextName.length < 2) {
+        return res.status(400).json({ error: 'Student name must be at least 2 characters' });
+      }
+      userDoc.name = nextName;
+    }
+    if (b.email !== undefined) {
+      const nextEmail = String(b.email || '').toLowerCase().trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address' });
+      }
       const emailClash = await User.exists({ email: nextEmail, _id: { $ne: userDoc._id } });
       if (emailClash) {
         return res.status(409).json({ error: 'Another account already uses this email address' });
       }
       userDoc.email = nextEmail;
+    }
+    if (b.phone !== undefined) {
+      const rawPhone = String(b.phone || '').trim();
+      const nextPhone = normalizePhone(rawPhone);
+      if (rawPhone && (!nextPhone || nextPhone.length < 10 || nextPhone.length > 15)) {
+        return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number' });
+      }
+      if (nextPhone) {
+        const phoneClash = await StudentProfile.exists({ phone: nextPhone, userId: { $ne: userDoc._id } });
+        if (phoneClash) {
+          return res.status(409).json({ error: 'Another student account already uses this mobile number' });
+        }
+      }
+    }
+    if (b.dob) {
+      const dobDate = new Date(String(b.dob).trim());
+      if (Number.isNaN(dobDate.getTime()) || dobDate > new Date()) {
+        return res.status(400).json({ error: 'Please enter a valid date of birth' });
+      }
     }
     if (b.status && ['ACTIVE', 'INACTIVE', 'SUSPENDED'].includes(b.status)) {
       userDoc.status = b.status;
@@ -1779,8 +2555,6 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
     }
     await userDoc.save();
 
-    await ensureCompanionDocs(userDoc);
-
     const profileUpdates = {};
     if (b.name) profileUpdates.fullName = String(b.name).trim();
     if (b.email) profileUpdates.email = String(b.email).toLowerCase().trim();
@@ -1788,8 +2562,14 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
     if (b.motherName !== undefined) profileUpdates.motherName = b.motherName ? String(b.motherName).trim() : null;
     if (b.dob !== undefined) profileUpdates.dob = b.dob ? String(b.dob).trim() : null;
     if (b.gender !== undefined) profileUpdates.gender = b.gender ? String(b.gender).trim() : null;
-    if (b.phone !== undefined) profileUpdates.phone = b.phone ? String(b.phone).trim() : null;
-    if (b.whatsapp !== undefined) profileUpdates.whatsapp = b.whatsapp ? String(b.whatsapp).trim() : null;
+    if (b.phone !== undefined) {
+      const normalized = normalizePhone(b.phone);
+      profileUpdates.phone = normalized || null;
+    }
+    if (b.whatsapp !== undefined) {
+      const normalizedWa = normalizePhone(b.whatsapp);
+      profileUpdates.whatsapp = normalizedWa || (b.whatsapp ? String(b.whatsapp).trim() : null);
+    }
     if (b.address !== undefined) profileUpdates.address = b.address ? String(b.address).trim() : null;
     if (b.city !== undefined) profileUpdates.city = b.city ? String(b.city).trim() : null;
     if (b.state !== undefined) profileUpdates.state = b.state ? String(b.state).trim() : null;
@@ -1839,6 +2619,46 @@ app.patch('/api/auth/admin/students/:id', authenticateToken, requireAdmin, async
       await Portfolio.updateOne({ userId: userDoc._id }, { $set: portfolioUpdates });
     }
 
+    const profileChanged = Object.entries(profileUpdates).some(
+      ([key, value]) => JSON.stringify(existingProfile?.[key]) !== JSON.stringify(value)
+    );
+    const portfolioChanged = Object.entries(portfolioUpdates).some(([key, value]) => {
+      const current = key.split('.').reduce((entry, part) => entry?.[part], existingPortfolio);
+      return JSON.stringify(current) !== JSON.stringify(value);
+    });
+    if (
+      previousName !== userDoc.name ||
+      previousEmail !== userDoc.email ||
+      profileChanged ||
+      portfolioChanged
+    ) {
+      await Activity.create({
+        type: 'STUDENT_DETAILS_UPDATED',
+        description: `${userDoc.name} had their student details updated by an administrator`,
+        relatedRecordId: userDoc._id.toString(),
+        actorUserId: req.user.userId,
+        actorRole: req.user.role,
+      });
+    }
+    if (previousStatus !== userDoc.status) {
+      await Activity.create({
+        type: 'ACCOUNT_STATUS_CHANGED',
+        description: `${userDoc.name}'s account status changed from ${previousStatus} to ${userDoc.status}`,
+        relatedRecordId: userDoc._id.toString(),
+        actorUserId: req.user.userId,
+        actorRole: req.user.role,
+      });
+    }
+    if (previousRole !== userDoc.role) {
+      await Activity.create({
+        type: 'ADMIN_ACTION',
+        description: `${userDoc.name}'s role changed from ${previousRole} to ${userDoc.role}`,
+        relatedRecordId: userDoc._id.toString(),
+        actorUserId: req.user.userId,
+        actorRole: req.user.role,
+      });
+    }
+
     const fullUser = await loadFullUserByObjectId(userDoc._id);
     return res.json({ student: fullUser });
   } catch (err) {
@@ -1870,8 +2690,18 @@ app.delete('/api/auth/admin/students/:id', authenticateToken, requireAdmin, asyn
       Session.deleteMany({ userId: target._id }),
       PasswordResetToken.deleteMany({ userId: target._id }),
       ChatSession.deleteMany({ userId: target._id.toString() }),
+      Notification.deleteMany({ recipientUserId: target._id }),
+      Notification.updateMany({ readByUserIds: target._id }, { $pull: { readByUserIds: target._id } }),
       User.deleteOne({ _id: target._id }),
     ]);
+
+    await Activity.create({
+      type: 'ADMIN_ACTION',
+      description: `Administrator deleted student account ${target.name} (${target.studentId})`,
+      relatedRecordId: target._id.toString(),
+      actorUserId: req.user.userId,
+      actorRole: req.user.role,
+    });
 
     return res.json({ deleted: true });
   } catch (err) {

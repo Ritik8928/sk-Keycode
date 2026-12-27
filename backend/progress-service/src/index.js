@@ -30,11 +30,17 @@ function todayStr() {
 }
 
 async function resolveTargetUserId(paramId) {
-  if (paramId.includes('-')) {
-    const u = await User.findOne({ studentId: paramId.toUpperCase() }, { _id: 1 }).lean();
+  const cleaned = String(paramId || '').trim();
+  if (!cleaned) return null;
+  if (!mongoose.isValidObjectId(cleaned)) {
+    const upper = cleaned.toUpperCase();
+    const u = await User.findOne(
+      { $or: [{ studentId: upper }, { registrationId: upper }, { officialStudentId: upper }] },
+      { _id: 1 }
+    ).lean();
     return u ? u._id.toString() : null;
   }
-  return mongoose.isValidObjectId(paramId) ? paramId : null;
+  return cleaned;
 }
 
 async function ensureProgressDoc(userId) {

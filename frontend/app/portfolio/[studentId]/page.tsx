@@ -6,6 +6,10 @@ import { toast } from 'sonner';
 import {
   ArrowLeft,
   Award,
+  Bell,
+  Check,
+  CheckCheck,
+  ClipboardList,
   Code2,
   Edit3,
   ExternalLink,
@@ -15,6 +19,7 @@ import {
   GraduationCap,
   Linkedin,
   Lock,
+  Megaphone,
   Plus,
   Save,
   Trash2,
@@ -27,6 +32,8 @@ import {
   PortfolioCertificate,
   useAuthStore,
 } from '@/hooks/useAuthStore';
+import { StudentNotification, formatNotificationDateTime, useNotifications } from '@/hooks/useNotifications';
+import NotificationDetailModal from '@/components/NotificationModal/NotificationDetailModal';
 import { Skeleton } from '@/components/ui/MotionPrimitives';
 import CertificateCard, { ChallengeCertificateData } from '@/components/CertificateCard/CertificateCard';
 import styles from './page.module.css';
@@ -79,6 +86,7 @@ export default function PersonalPortfolioPage({
   const [editing, setEditing] = useState(false);
   const [editingSelf, setEditingSelf] = useState(false);
   const [showAddProject, setShowAddProject] = useState(false);
+  const [selectedNotif, setSelectedNotif] = useState<StudentNotification | null>(null);
 
   // Student self-editable portfolio state
   const [selfForm, setSelfForm] = useState({
@@ -146,9 +154,20 @@ export default function PersonalPortfolioPage({
 
   const isAdmin = user?.role === 'ADMIN';
   const isOwner = Boolean(
-    user && portfolio && (user.studentId === portfolio.studentId || user.id === portfolio.id)
+    user &&
+      portfolio &&
+      (user.studentId === portfolio.studentId ||
+        user.id === portfolio.id ||
+        (user.registrationId && user.registrationId === portfolio.registrationId) ||
+        (user.officialStudentId && user.officialStudentId === portfolio.officialStudentId))
   );
   const canEditPortfolio = isOwner || isAdmin;
+  const {
+    notifications,
+    unreadCount,
+    markAsRead,
+    markAllAsRead,
+  } = useNotifications(Boolean(isOwner && !isAdmin));
 
   const hydrateForms = useCallback((p: AuthUser) => {
     setSelfForm({
@@ -207,6 +226,8 @@ export default function PersonalPortfolioPage({
     }
     if (activeUser.studentId && activeUser.studentId.toUpperCase() === params.studentId.toUpperCase()) {
       setPortfolio((prev) => prev || activeUser);
+    } else {
+      setPortfolio(null);
     }
     setLoading(true);
     setError('');
@@ -509,6 +530,7 @@ export default function PersonalPortfolioPage({
               <img
                 src={safeProfilePhoto}
                 alt={`${portfolio.name} profile photo`}
+                referrerPolicy="no-referrer"
                 className={styles.avatarCircle}
               />
             ) : (
@@ -588,11 +610,15 @@ export default function PersonalPortfolioPage({
           <div className={styles.metaHeader}>SK Classes Credential</div>
           <div className={styles.metaGrid}>
             <div className={styles.metaItem}>
-              <span className={styles.metaKey}>Student ID</span>
-              <span className={`${styles.metaVal} ${styles.mono}`}>{portfolio.studentId}</span>
+              <span className={styles.metaKey}>
+                {portfolio.isOfficialStudent ? 'Official Student ID' : 'Registration ID'}
+              </span>
+              <span className={`${styles.metaVal} ${styles.mono}`}>
+                {portfolio.officialStudentId || portfolio.registrationId || portfolio.studentId}
+              </span>
             </div>
             <div className={styles.metaItem}>
-              <span className={styles.metaKey}>Admission ID</span>
+              <span className={styles.metaKey}>Application ID</span>
               <span className={styles.metaVal}>{portfolio.applicationId || '—'}</span>
             </div>
             <div className={styles.metaItem}>
@@ -913,6 +939,118 @@ export default function PersonalPortfolioPage({
           </div>
         </div>
       </div>
+
+      {/* Student Notifications & Updates Panel */}
+      {isOwner && !isAdmin && (
+        <section className={`${styles.section} ${styles.sectionSpaced}`} aria-label="Notifications and Updates">
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>
+              <Bell size={16} /> Notifications &amp; Announcements
+              {unreadCount > 0 && (
+                <span className={styles.notifUnreadBadge}>{unreadCount} unread</span>
+              )}
+            </h2>
+            <div className={styles.notifHeaderTools}>
+              <Link href="/assignments" className={styles.secondaryBtn}>
+                <ClipboardList size={14} /> Assignments
+              </Link>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    markAllAsRead();
+                  }}
+                >
+                  <CheckCheck size={14} /> Mark all as read
+                </button>
+              )}
+            </div>
+          </div>
+
+          {notifications.length === 0 ? (
+            <p className={styles.mutedText}>
+              No notifications yet. Application updates, published assignments, and admin announcements will appear here.
+            </p>
+          ) : (
+            <div className={styles.notifCardsList}>
+              {notifications.slice(0, 12).map((n) => {
+                const { dateStr, timeStr } = formatNotificationDateTime(n.createdAt);
+                return (
+                  <div
+                    key={n.id}
+                    className={`${styles.notifRowCard} ${!n.isRead ? styles.notifRowUnread : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.notifRowClickArea}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!n.isRead) markAsRead(n.id);
+                        setSelectedNotif(n);
+                      }}
+                    >
+                      <div className={styles.notifRowIcon}>
+                        {n.type === 'APPLICATION_STATUS' ? (
+                          <GraduationCap size={16} />
+                        ) : n.type === 'ASSIGNMENT_PUBLISHED' ? (
+                          <ClipboardList size={16} />
+                        ) : (
+                          <Megaphone size={16} />
+                        )}
+                      </div>
+                      <div className={styles.notifRowBody}>
+                        <div className={styles.notifRowTop}>
+                          <span className={styles.notifCategoryPill}>
+                            {n.type === 'APPLICATION_STATUS'
+                              ? 'Join Us Application'
+                              : n.type === 'ASSIGNMENT_PUBLISHED'
+                              ? 'New Assignment'
+                              : n.priority === 'URGENT' || n.priority === 'IMPORTANT'
+                              ? 'Important Update'
+                              : 'Announcement'}
+                          </span>
+                          <span className={styles.notifTimestamp}>
+                            {dateStr} • {timeStr}
+                          </span>
+                        </div>
+                        <strong className={styles.notifRowTitle}>{n.title}</strong>
+                        <p className={styles.notifRowMsg}>{n.message}</p>
+                      </div>
+                    </button>
+                    <div className={styles.notifRowAction}>
+                      {!n.isRead ? (
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            markAsRead(n.id);
+                          }}
+                        >
+                          <Check size={13} /> Mark read
+                        </button>
+                      ) : (
+                        <span className={styles.readStatusTag}>Read</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <NotificationDetailModal
+            notification={selectedNotif}
+            studentId={portfolio.studentId}
+            onClose={() => setSelectedNotif(null)}
+          />
+        </section>
+      )}
 
       {/* Main Two-Column Profile Grid */}
       <div className={styles.contentGrid}>

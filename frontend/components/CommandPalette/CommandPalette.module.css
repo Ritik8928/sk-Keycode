@@ -1,8 +1,8 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(5, 5, 10, 0.72);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(4px);
   z-index: 100;
   display: flex;
   align-items: flex-start;
@@ -11,12 +11,12 @@
 }
 
 .dialog {
-  width: 560px;
+  width: 540px;
   max-width: calc(100vw - 24px);
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
   overflow: hidden;
 }
 
@@ -58,8 +58,8 @@
 }
 
 .item[data-selected='true'] {
-  background: rgba(99, 102, 241, 0.16);
-  color: var(--primary);
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 .empty {

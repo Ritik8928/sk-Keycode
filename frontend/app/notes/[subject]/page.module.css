@@ -47,8 +47,8 @@
 
 .title {
   font-family: var(--font-jakarta), sans-serif;
-  font-size: clamp(1.6rem, 3vw, 2.3rem);
-  font-weight: 800;
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  font-weight: 700;
   margin-bottom: 8px;
 }
 
@@ -88,13 +88,14 @@
 .index {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: rgba(99, 102, 241, 0.14);
-  color: var(--primary);
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
+  font-weight: 700;
   flex-shrink: 0;
 }
 

@@ -92,7 +92,7 @@ export default function PortfolioDirectoryPage() {
           </div>
           <h1 className={styles.title}>SK Community</h1>
           <p className={styles.subtitle}>
-            Admin Directory for all registered SK Classes students. Open any student record to view or edit their admission &amp; portfolio details.
+            Official directory displaying only students registered by Admin through the New Student Register section.
           </p>
         </div>
 
@@ -100,7 +100,7 @@ export default function PortfolioDirectoryPage() {
           <form className={styles.lookupForm} onSubmit={handleLookup}>
             <input
               className={styles.input}
-              placeholder="Lookup Student ID (e.g. SKS-2026-00001)"
+              placeholder="Lookup Official ID (e.g. SKS-0001-2026)"
               value={lookupId}
               onChange={(e) => setLookupId(e.target.value)}
             />
@@ -122,13 +122,17 @@ export default function PortfolioDirectoryPage() {
           ))}
         </div>
       ) : students.length === 0 ? (
-        <p style={{ color: 'var(--text-secondary)' }}>No registered students found yet.</p>
+        <p style={{ color: 'var(--text-secondary)' }}>
+          No official students registered yet. Add students through the New Student Register section in the Admin Panel.
+        </p>
       ) : (
         <div className={styles.grid}>
-          {students.map((st) => (
+          {students.map((st) => {
+            const displayId = st.officialStudentId || st.studentId;
+            return (
             <div key={st.id} className={styles.card}>
               <div className={styles.topRow}>
-                <span className={styles.idPill}>{st.studentId}</span>
+                <span className={styles.idPill}>{displayId}</span>
                 <span className={styles.courseBadge}>{st.batchTiming || 'Evening'} Batch</span>
               </div>
 
@@ -153,12 +157,13 @@ export default function PortfolioDirectoryPage() {
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <FolderGit2 size={14} /> {(st.projects || []).length} Projects
                 </span>
-                <Link href={`/portfolio/${st.studentId}`} className={styles.openLink}>
+                <Link href={`/portfolio/${displayId}`} className={styles.openLink}>
                   View &amp; Edit <ArrowRight size={15} />
                 </Link>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

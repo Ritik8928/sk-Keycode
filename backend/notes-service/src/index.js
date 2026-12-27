@@ -7,6 +7,7 @@ const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoos
 const { Course, Subject, Lesson, Assignment, Submission } = require('../../shared/models');
 const { authenticateToken, requireAdmin, cookieParser } = require('../../shared/authMiddleware');
 const { ensureDefaultCourses } = require('../../shared/studentServiceHelpers');
+const { createAssignmentNotification } = require('../../shared/notificationHelpers');
 
 const app = express();
 const PORT = process.env.PORT || 4002;
@@ -411,6 +412,9 @@ app.post('/api/notes/admin/assignments', authenticateToken, requireAdmin, async 
       isCodingChallenge: Boolean(req.body?.isCodingChallenge),
       createdBy: req.user.userId,
     });
+    if (!created.isCodingChallenge) {
+      await createAssignmentNotification(created, req.user.userId);
+    }
     return res.status(201).json({ assignment: { ...created.toObject(), id: created._id.toString() } });
   } catch (err) {
     console.error('Admin create assignment error:', err);

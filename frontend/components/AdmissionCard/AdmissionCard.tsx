@@ -22,7 +22,7 @@ export default function AdmissionCard() {
           </p>
           <div className={styles.highlights}>
             <span><CheckCircle2 size={15} color="#10b981" /> Morning / Evening / Weekend Batches</span>
-            <span><CheckCircle2 size={15} color="#10b981" /> Instant SKC Application ID</span>
+            <span><CheckCircle2 size={15} color="#10b981" /> Instant Application ID (APP#####)</span>
             <span><CheckCircle2 size={15} color="#10b981" /> Personal Student ID &amp; Portal</span>
           </div>
         </div>

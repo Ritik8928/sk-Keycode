@@ -87,15 +87,15 @@
   font-weight: 800;
   color: #ffffff;
   letter-spacing: 0.03em;
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
+  background: #1d4ed8;
   border: 1px solid var(--border);
   object-fit: cover;
 }
 
 .name {
   font-family: var(--font-jakarta), sans-serif;
-  font-size: clamp(1.25rem, 2.2vw, 1.6rem);
-  font-weight: 800;
+  font-size: clamp(1.18rem, 1.9vw, 1.45rem);
+  font-weight: 700;
   color: var(--text-primary);
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -657,4 +657,135 @@
   .metaGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .notifRowCard {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .notifRowAction {
+    align-self: flex-end;
+  }
+}
+
+/* Student Notifications Section */
+.notifUnreadBadge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.notifCardsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notifHeaderTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notifRowClickArea {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notifRowCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  transition: border-color 0.15s ease;
+}
+
+.notifRowCard:hover {
+  border-color: var(--primary);
+}
+
+.notifRowUnread {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.notifRowIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+}
+
+.notifRowBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.notifRowTop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.notifCategoryPill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.notifTimestamp {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.notifRowTitle {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.notifRowMsg {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.notifRowAction {
+  flex-shrink: 0;
+}
+
+.readStatusTag {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }

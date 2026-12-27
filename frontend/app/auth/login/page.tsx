@@ -170,7 +170,7 @@ export default function LoginPage() {
                     placeholder={
                       loginMode === 'ADMIN'
                         ? 'Enter your Admin User ID'
-                        : 'Enter your email or SKS ID'
+                        : 'Enter your email or ID (S001 / SKS-0001-2026)'
                     }
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}

@@ -18,6 +18,15 @@ Full-stack educational platform built for **SK Classes** using **Next.js 14 (App
 | `chatbot-service` | `4007` | Streaming SSE **SK AI Mentor** powered by Groq SDK + MongoDB chat history |
 | `admission-service` | `4008` | Online admission applications (`SKC-YYYY-XXXXX`), receipt tokens, admin review |
 
+### Registration, Join Us, Enquiry, and Admin Data
+
+- Verified signup and Google signup create student records in the MongoDB `users` collection; `createdAt` is the registration timestamp and account status (`ACTIVE`, `INACTIVE`, `SUSPENDED`) is stored on the user.
+- Admin registration management comes from `GET /api/auth/admin/registrations`, which returns registered student accounts only (with search, status, and registration date filters).
+- Online admission / Join Us applications (`POST /api/admission/apply`) are stored strictly in `admissionapplications` (`IN_PROCESS`, `APPROVED`, `REJECTED`) under `/api/admission/admin/list` and do not create student accounts or duplicate enquiry records.
+- The public Contact Us / Enquiry form (`POST /api/enquiry`) stores enquiries strictly in `enquiries` with `PENDING`, `IN_PROGRESS`, or `RESOLVED` status and timestamped `statusHistory` under `GET /api/enquiry/admin/list` and `PATCH /api/enquiry/admin/:id/status`. Existing `contactmessages` are migrated idempotently into `enquiries` without deleting their source records.
+- `GET /api/auth/admin/dashboard` returns live database-derived metrics, 12-month analytics, and recent records. Auth, Join Us, enquiry, and admin actions append persisted entries to `adminactivities`, exposed by `GET /api/auth/admin/activities`.
+- All admin routes enforce verified JWT session (`jti` DB check) and `ADMIN` role middleware.
+
 ---
 
 ## Quick Start (For You & GitHub Collaborators)

@@ -10,24 +10,23 @@
 
 .enquiryBtn {
   position: relative;
-  width: 60px;
-  height: 60px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #25d366, #128c7e);
-  box-shadow: 0 4px 20px rgba(37, 211, 102, 0.4);
+  background: #16a34a;
+  box-shadow: 0 4px 14px rgba(22, 163, 74, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #ffffff;
   border: none;
   cursor: pointer;
-  animation: pulse 2s infinite;
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.2s ease, background 0.15s ease;
 }
 
 .enquiryBtn:hover {
-  transform: scale(1.1);
-  box-shadow: 0 8px 28px rgba(37, 211, 102, 0.55);
+  background: #15803d;
+  transform: scale(1.05);
 }
 
 .enquiryBtn:active {
@@ -36,16 +35,16 @@
 
 .tooltip {
   position: absolute;
-  left: 72px;
+  left: 64px;
   white-space: nowrap;
-  background: var(--bg-card);
+  background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border);
   padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 0.8rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
   font-weight: 600;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
   opacity: 0;
   pointer-events: none;
   transform: translateX(-6px);
@@ -55,18 +54,6 @@
 .enquiryWrap:hover .tooltip {
   opacity: 1;
   transform: translateX(0);
-}
-
-@keyframes pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.55);
-  }
-  70% {
-    box-shadow: 0 0 0 16px rgba(37, 211, 102, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(37, 211, 102, 0);
-  }
 }
 
 @media (max-width: 640px) {
