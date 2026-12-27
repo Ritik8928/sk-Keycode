@@ -13,10 +13,13 @@ const { createApplicationDecisionNotification } = require('../../shared/notifica
 const app = express();
 const PORT = process.env.PORT || 4008;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -272,4 +275,8 @@ app.get('/api/admission/:applicationId', optionalAuth, async (req, res) => {
   }
 });
 
-startServiceWithMongo({ app, port: PORT, serviceName: 'admission-service' });
+if (require.main === module) {
+  startServiceWithMongo({ app, port: PORT, serviceName: 'admission-service' });
+}
+
+module.exports = { app };

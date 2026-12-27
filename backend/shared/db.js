@@ -8,10 +8,12 @@ const mongoose = require('mongoose');
  * without overwriting variables already injected by the host runtime.
  */
 function loadBackendEnv() {
+  const isAuthStandalone =
+    !require.main || (require.main.filename && require.main.filename.includes('auth-service'));
   const candidates = [
     path.resolve(process.cwd(), '.env'),
     path.resolve(__dirname, '..', '..', '.env'),
-    path.resolve(__dirname, '..', 'auth-service', '.env'),
+    ...(isAuthStandalone ? [path.resolve(__dirname, '..', 'auth-service', '.env')] : []),
   ];
   for (const envPath of candidates) {
     if (fs.existsSync(envPath)) {
@@ -157,8 +159,18 @@ function startServiceWithMongo({ app, port, serviceName, onConnected }) {
   });
 }
 
+async function disconnectDB() {
+  globalCache.promise = null;
+  globalCache.conn = null;
+  globalCache.uri = null;
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
+}
+
 module.exports = {
   connectDB,
+  disconnectDB,
   getConnectionStatus,
   resolveMongoConfig,
   requireDbMiddleware,

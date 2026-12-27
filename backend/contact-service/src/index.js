@@ -12,10 +12,13 @@ const { sendBrevoEmail, escapeHtml } = require('../../shared/brevoMailer');
 const app = express();
 const PORT = process.env.PORT || 4006;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -529,9 +532,13 @@ async function migrateLegacyContactMessages() {
   }
 }
 
-startServiceWithMongo({
-  app,
-  port: PORT,
-  serviceName: 'contact-service',
-  onConnected: migrateLegacyContactMessages,
-});
+if (require.main === module) {
+  startServiceWithMongo({
+    app,
+    port: PORT,
+    serviceName: 'contact-service',
+    onConnected: migrateLegacyContactMessages,
+  });
+}
+
+module.exports = { app, onConnected: migrateLegacyContactMessages };

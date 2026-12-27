@@ -18,10 +18,13 @@ const { authenticateToken, cookieParser } = require('../../shared/authMiddleware
 const app = express();
 const PORT = process.env.PORT || 4003;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -118,12 +121,15 @@ try {
       clearTimeout(timer);
       if (!finished) {
         finished = true;
+        const restricted = err && ['EPERM', 'EAGAIN', 'ENOENT'].includes(err.code);
         resolve({
           stdout: '',
-          stderr: err.message,
+          stderr: restricted
+            ? `JavaScript sandbox subprocess is unavailable in this hosting environment (${err.code}).`
+            : err.message,
           exitCode: 1,
           executionTimeMs: Date.now() - start,
-          runtime: 'Node.js Isolated Sandbox',
+          runtime: restricted ? 'Node.js Sandbox Unavailable' : 'Node.js Isolated Sandbox',
         });
       }
     });
@@ -366,36 +372,23 @@ function runCommand(cmd, args, stdin, timeoutMs = 4000) {
   });
 }
 
-function executeJavaFallback(code) {
-  const start = Date.now();
-  const outputs = [];
-  const vars = {};
-
-  for (const m of code.matchAll(/(?:String|int|double|boolean)\s+([a-zA-Z_]\w*)\s*=\s*([^;]+);/g)) {
-    vars[m[1]] = m[2].trim().replace(/^["']|["']$/g, '');
-  }
-
-  const matches = [...code.matchAll(/System\.out\.println?\s*\(([^)]+)\)\s*;/g)];
-  for (const m of matches) {
-    const raw = m[1].trim();
-    const parts = raw.split('+').map((p) => {
-      const t = p.trim();
-      if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
-        return t.slice(1, -1);
-      }
-      if (vars[t] !== undefined) return vars[t];
-      return t;
-    });
-    outputs.push(parts.join(''));
-  }
-
+function executeJavaUnavailable(executionTimeMs = 0) {
   return {
-    stdout: outputs.length > 0 ? outputs.join('\n') : '[JAVA] Syntax verified (install JDK to run full JVM bytecode).',
-    stderr: '',
-    exitCode: 0,
-    executionTimeMs: Date.now() - start,
-    runtime: 'Java Guided Sandbox',
+    stdout: '',
+    stderr:
+      'Java execution is unsupported in this hosting environment because a JDK (javac/java) is not installed on the server.',
+    exitCode: 1,
+    executionTimeMs,
+    runtime: 'JDK Unavailable',
   };
+}
+
+function tryCreateTempDir() {
+  try {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'sk-exec-'));
+  } catch {
+    return null;
+  }
 }
 
 app.get('/health', (_req, res) => {
@@ -413,54 +406,61 @@ app.post('/api/editor/run', authenticateToken, async (req, res) => {
     if (language === 'javascript') return res.json(await executeJavaScript(code, stdin));
     if (language === 'sql') return res.json(await executeSql(code));
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-exec-'));
+    const tmpDir = tryCreateTempDir();
     try {
       if (language === 'python') {
-        const file = path.join(tmpDir, 'main.py');
-        fs.writeFileSync(file, code, 'utf8');
-        const pyRes = await runCommand('python', [file], stdin);
-        if (!pyRes.notFound) {
-          return res.json({
-            stdout: pyRes.stdout || '(No output)',
-            stderr: pyRes.stderr,
-            exitCode: pyRes.exitCode,
-            executionTimeMs: pyRes.executionTimeMs,
-            runtime: 'Python 3',
-          });
+        if (tmpDir) {
+          const file = path.join(tmpDir, 'main.py');
+          fs.writeFileSync(file, code, 'utf8');
+          const pyRes = await runCommand('python', [file], stdin);
+          if (!pyRes.notFound) {
+            return res.json({
+              stdout: pyRes.stdout || '(No output)',
+              stderr: pyRes.stderr,
+              exitCode: pyRes.exitCode,
+              executionTimeMs: pyRes.executionTimeMs,
+              runtime: 'Python 3',
+            });
+          }
         }
         return res.json(await executePythonSkulpt(code, stdin));
       }
 
       if (language === 'cpp' || language === 'c') {
-        const ext = language === 'cpp' ? 'cpp' : 'c';
-        const compiler = language === 'cpp' ? 'g++' : 'gcc';
-        const srcFile = path.join(tmpDir, `main.${ext}`);
-        const outFile = path.join(tmpDir, process.platform === 'win32' ? 'main.exe' : 'main.out');
-        fs.writeFileSync(srcFile, code, 'utf8');
-        const comp = await runCommand(compiler, [srcFile, '-o', outFile], '');
-        if (!comp.notFound) {
-          if (!comp.ok) {
+        if (tmpDir) {
+          const ext = language === 'cpp' ? 'cpp' : 'c';
+          const compiler = language === 'cpp' ? 'g++' : 'gcc';
+          const srcFile = path.join(tmpDir, `main.${ext}`);
+          const outFile = path.join(tmpDir, process.platform === 'win32' ? 'main.exe' : 'main.out');
+          fs.writeFileSync(srcFile, code, 'utf8');
+          const comp = await runCommand(compiler, [srcFile, '-o', outFile], '');
+          if (!comp.notFound) {
+            if (!comp.ok) {
+              return res.json({
+                stdout: '',
+                stderr: comp.stderr || 'Compilation error',
+                exitCode: comp.exitCode || 1,
+                executionTimeMs: comp.executionTimeMs,
+                runtime: compiler.toUpperCase(),
+              });
+            }
+            const runRes = await runCommand(outFile, [], stdin);
             return res.json({
-              stdout: '',
-              stderr: comp.stderr || 'Compilation error',
-              exitCode: comp.exitCode || 1,
-              executionTimeMs: comp.executionTimeMs,
+              stdout: runRes.stdout || '(No output)',
+              stderr: runRes.stderr,
+              exitCode: runRes.exitCode,
+              executionTimeMs: runRes.executionTimeMs,
               runtime: compiler.toUpperCase(),
             });
           }
-          const runRes = await runCommand(outFile, [], stdin);
-          return res.json({
-            stdout: runRes.stdout || '(No output)',
-            stderr: runRes.stderr,
-            exitCode: runRes.exitCode,
-            executionTimeMs: runRes.executionTimeMs,
-            runtime: compiler.toUpperCase(),
-          });
         }
         return res.json(executeCppOrCJSCPP(language, code, stdin));
       }
 
       if (language === 'java') {
+        if (!tmpDir) {
+          return res.json(executeJavaUnavailable(0));
+        }
         const javaFile = path.join(tmpDir, 'Main.java');
         fs.writeFileSync(javaFile, code, 'utf8');
         const jc = await runCommand('javac', [javaFile], '');
@@ -475,20 +475,25 @@ app.post('/api/editor/run', authenticateToken, async (req, res) => {
             });
           }
           const jr = await runCommand('java', ['-cp', tmpDir, 'Main'], stdin);
-          return res.json({
-            stdout: jr.stdout || '(No output)',
-            stderr: jr.stderr,
-            exitCode: jr.exitCode,
-            executionTimeMs: jr.executionTimeMs,
-            runtime: 'JDK JVM',
-          });
+          if (!jr.notFound) {
+            return res.json({
+              stdout: jr.stdout || '(No output)',
+              stderr: jr.stderr,
+              exitCode: jr.exitCode,
+              executionTimeMs: jr.executionTimeMs,
+              runtime: 'JDK JVM',
+            });
+          }
+          return res.json(executeJavaUnavailable(jr.executionTimeMs || 0));
         }
-        return res.json(executeJavaFallback(code));
+        return res.json(executeJavaUnavailable(jc.executionTimeMs || 0));
       }
 
-      return res.json(executeJavaFallback(code));
+      return res.status(400).json({ error: `Unsupported language: ${language}` });
     } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      if (tmpDir) {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   } catch (err) {
     console.error('Code execution error:', err);
@@ -554,4 +559,8 @@ app.delete('/api/editor/snippets/:id', authenticateToken, async (req, res) => {
   }
 });
 
-startServiceWithMongo({ app, port: PORT, serviceName: 'editor-service' });
+if (require.main === module) {
+  startServiceWithMongo({ app, port: PORT, serviceName: 'editor-service' });
+}
+
+module.exports = { app };

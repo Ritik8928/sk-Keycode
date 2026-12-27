@@ -12,10 +12,13 @@ const { authenticateToken, isOwnerOrAdmin, cookieParser } = require('../../share
 const app = express();
 const PORT = process.env.PORT || 4005;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -78,7 +81,8 @@ function runIsolatedNodeScript(script, timeoutMs = 2500) {
       clearTimeout(timer);
       if (!settled) {
         settled = true;
-        resolve({ ok: false, stdout, stderr: err.message });
+        const spawnBlocked = Boolean(err && ['EPERM', 'EAGAIN', 'ENOENT'].includes(err.code));
+        resolve({ ok: false, spawnBlocked, stdout, stderr: err.message });
       }
     });
     proc.on('close', (code) => {
@@ -130,6 +134,13 @@ process.stdout.write(JSON.stringify({ passedCount, totalCount: data.testCases.le
 `;
 
   const execRes = await runIsolatedNodeScript(runner, 5000);
+  if (execRes.spawnBlocked) {
+    const err = new Error(
+      `JavaScript challenge execution is unavailable because subprocess sandboxing is restricted (${execRes.stderr || 'spawn blocked'}).`
+    );
+    err.statusCode = 503;
+    throw err;
+  }
   if (execRes.ok && execRes.stdout) {
     try {
       const parsed = JSON.parse(execRes.stdout);
@@ -322,6 +333,9 @@ app.post('/api/practice/submit', authenticateToken, async (req, res) => {
       ...evalResult,
     });
   } catch (err) {
+    if (err?.statusCode === 503) {
+      return res.status(503).json({ error: err.message });
+    }
     console.error('Submit solution error:', err);
     return res.status(500).json({ error: 'Submission evaluation failed' });
   }
@@ -365,4 +379,8 @@ app.get('/api/practice/submissions/:userId', authenticateToken, async (req, res)
   }
 });
 
-startServiceWithMongo({ app, port: PORT, serviceName: 'practice-service' });
+if (require.main === module) {
+  startServiceWithMongo({ app, port: PORT, serviceName: 'practice-service' });
+}
+
+module.exports = { app };

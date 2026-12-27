@@ -12,10 +12,13 @@ const { createAssignmentNotification } = require('../../shared/notificationHelpe
 const app = express();
 const PORT = process.env.PORT || 4002;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -437,9 +440,13 @@ app.delete('/api/notes/admin/assignments/:id', authenticateToken, requireAdmin, 
   }
 });
 
-startServiceWithMongo({
-  app,
-  port: PORT,
-  serviceName: 'notes-service',
-  onConnected: ensureDefaultCourses,
-});
+if (require.main === module) {
+  startServiceWithMongo({
+    app,
+    port: PORT,
+    serviceName: 'notes-service',
+    onConnected: ensureDefaultCourses,
+  });
+}
+
+module.exports = { app, onConnected: ensureDefaultCourses };

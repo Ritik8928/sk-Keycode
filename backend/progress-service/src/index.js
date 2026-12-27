@@ -12,10 +12,13 @@ const { authenticateToken, requireAdmin, isOwnerOrAdmin, cookieParser } = requir
 const app = express();
 const PORT = process.env.PORT || 4004;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -367,4 +370,8 @@ app.post('/api/progress/problem-solved', authenticateToken, async (req, res) => 
   }
 });
 
-startServiceWithMongo({ app, port: PORT, serviceName: 'progress-service' });
+if (require.main === module) {
+  startServiceWithMongo({ app, port: PORT, serviceName: 'progress-service' });
+}
+
+module.exports = { app };

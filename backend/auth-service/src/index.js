@@ -53,10 +53,13 @@ const { sendBrevoEmail, maskEmail, escapeHtml } = require('../../shared/brevoMai
 const app = express();
 const PORT = process.env.PORT || 4001;
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -2710,9 +2713,13 @@ app.delete('/api/auth/admin/students/:id', authenticateToken, requireAdmin, asyn
   }
 });
 
-startServiceWithMongo({
-  app,
-  port: PORT,
-  serviceName: 'auth-service',
-  onConnected: seedDefaultAccountsIfEmpty,
-});
+if (require.main === module) {
+  startServiceWithMongo({
+    app,
+    port: PORT,
+    serviceName: 'auth-service',
+    onConnected: seedDefaultAccountsIfEmpty,
+  });
+}
+
+module.exports = { app, onConnected: seedDefaultAccountsIfEmpty };

@@ -24,10 +24,13 @@ const PREFERRED_MODELS = [
 ].filter(Boolean);
 let resolvedGroqModel = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
 
+app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+      : true,
     credentials: true,
   })
 );
@@ -194,15 +197,26 @@ app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
   }
 
   let clientClosed = false;
+  let keepaliveTimer = null;
   req.on('close', () => {
     clientClosed = true;
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
   });
 
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
+
+  keepaliveTimer = setInterval(() => {
+    if (!clientClosed && !res.writableEnded) {
+      res.write(': ping\n\n');
+    }
+  }, 15000);
 
   const recentHistory = historyResult.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
   const groq = getGroqClient();
@@ -286,6 +300,11 @@ app.post('/api/chatbot/stream', optionalAuth, async (req, res) => {
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
       res.end();
     }
+  } finally {
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
   }
 });
 
@@ -340,4 +359,8 @@ app.post('/api/chatbot/message', optionalAuth, async (req, res) => {
   }
 });
 
-startServiceWithMongo({ app, port: PORT, serviceName: 'chatbot-service' });
+if (require.main === module) {
+  startServiceWithMongo({ app, port: PORT, serviceName: 'chatbot-service' });
+}
+
+module.exports = { app };
