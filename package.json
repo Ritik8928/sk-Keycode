@@ -26,7 +26,14 @@
     "start": "node server.js",
     "start:microservices": "node start-all.js",
     "dev:frontend": "npm run dev --workspace=frontend",
-    "build:frontend": "npm run build --workspace=frontend"
+    "build:frontend": "npm run build --workspace=frontend",
+    "db:migrate": "node backend/shared/migrate.js",
+    "db:migrate:status": "node backend/shared/migrate.js --status",
+    "db:migrate:dry-run": "node backend/shared/migrate.js --dry-run",
+    "db:backup": "node backend/shared/backup-mysql.js",
+    "db:import:preview": "node backend/shared/import-from-backup.js --preview",
+    "db:import": "node backend/shared/import-from-backup.js --execute",
+    "db:verify": "node backend/shared/verify-mysql-import.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
