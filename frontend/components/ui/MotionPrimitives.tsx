@@ -1,15 +1,87 @@
 'use client';
 
-import { motion } from 'framer-motion';
-import { usePathname } from 'next/navigation';
-import { ReactNode } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { usePathname, useRouter } from 'next/navigation';
+import { ReactNode, useEffect } from 'react';
+import { registerAuthNavigation, useAuthStore } from '@/hooks/useAuthStore';
+
+const PAGE_EASE = [0.22, 1, 0.36, 1] as const;
 
 export function PageTransition({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const prefersReduced = useReducedMotion();
+  const logoutPhase = useAuthStore((s) => s.logoutPhase);
+  const completeLogoutTransition = useAuthStore((s) => s.completeLogoutTransition);
+
+  useEffect(() => {
+    registerAuthNavigation(
+      (href) => router.push(href),
+      (href) => router.prefetch(href)
+    );
+    return () => {
+      registerAuthNavigation(null, null);
+    };
+  }, [router]);
+
+  useEffect(() => {
+    if (logoutPhase === 'navigating' && pathname === '/auth/login') {
+      const rafId = requestAnimationFrame(() => {
+        completeLogoutTransition();
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    if (logoutPhase === 'navigating' && pathname !== '/auth/login') {
+      const fallbackTimer = setTimeout(() => {
+        window.location.assign('/auth/login');
+      }, 2500);
+      return () => clearTimeout(fallbackTimer);
+    }
+  }, [logoutPhase, pathname, completeLogoutTransition]);
+
+  const isLeaving = logoutPhase !== 'idle';
+  const isLoginRoute = pathname === '/auth/login';
+  const holdEnteringLogin = isLoginRoute && logoutPhase === 'navigating';
+
   return (
-    <div key={pathname} className="skPageEnter">
+    <motion.div
+      key={pathname}
+      initial={
+        prefersReduced
+          ? false
+          : {
+              opacity: 0,
+              y: isLoginRoute ? 0 : 12,
+              scale: 1,
+            }
+      }
+      animate={
+        holdEnteringLogin
+          ? { opacity: 0, y: 0, scale: 1 }
+          : isLeaving
+          ? {
+              opacity: 0,
+              y: prefersReduced ? 0 : 14,
+              scale: prefersReduced ? 1 : 0.985,
+            }
+          : {
+              opacity: 1,
+              y: 0,
+              scale: 1,
+            }
+      }
+      transition={{
+        duration: prefersReduced ? 0 : isLeaving ? 0.3 : isLoginRoute ? 0.28 : 0.34,
+        ease: PAGE_EASE,
+      }}
+      style={{
+        pointerEvents: isLeaving ? 'none' : 'auto',
+        willChange: isLeaving ? 'opacity, transform' : 'auto',
+      }}
+    >
       {children}
-    </div>
+    </motion.div>
   );
 }
 

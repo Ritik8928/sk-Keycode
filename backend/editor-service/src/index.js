@@ -11,8 +11,9 @@ const initSqlJs = require('sql.js');
 const JSCPP = require('JSCPP');
 const Sk = require('skulpt');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
-const { CodeSnippet } = require('../../shared/models');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithDb } = require('../../shared/db');
+const { isValidRecordId } = require('../../shared/repositories/common');
+const snippetRepo = require('../../shared/repositories/snippetRepo');
 const { authenticateToken, cookieParser } = require('../../shared/authMiddleware');
 
 const app = express();
@@ -200,9 +201,38 @@ async function executePythonSkulpt(code, stdin) {
   }
 }
 
+function formatJscppDiagnostic(language, code, rawErr) {
+  const langUpper = String(language || 'cpp').toUpperCase();
+  const compilerName = language === 'cpp' ? 'g++' : 'gcc';
+  const rawMsg = rawErr ? (rawErr.message || String(rawErr)) : 'Compilation/Runtime error';
+  const hints = [
+    `Fallback runtime note: native ${compilerName} is unavailable on this host, so ${langUpper} executes via the JSCPP subset interpreter (full GCC/STL compilation is not supported).`,
+  ];
+
+  if (language === 'cpp') {
+    if (/\bstd::/.test(code)) {
+      hints.push(
+        "Syntax hint: JSCPP does not support 'std::' namespace prefixes (e.g. 'std::cout' or 'std::endl'). Add 'using namespace std;' and use 'cout' / 'cin' / 'endl' directly."
+      );
+    }
+    if (
+      /#\s*include\s*<\s*(?:vector|map|unordered_map|set|unordered_set|algorithm|bits\/stdc\+\+\.h|string|queue|stack|deque|sstream)\s*>/.test(
+        code
+      )
+    ) {
+      hints.push(
+        'Header hint: C++ STL container/algorithm headers (<vector>, <map>, <algorithm>, <string>, <bits/stdc++.h>) are unsupported without a native g++ compiler.'
+      );
+    }
+  }
+
+  return `${hints.join('\n')}\n\nJSCPP detail:\n${rawMsg}`;
+}
+
 function executeCppOrCJSCPP(language, code, stdin) {
   const start = Date.now();
   let stdout = '';
+  const runtimeLabel = `${language.toUpperCase()} Fallback Subset (JSCPP — no g++/GCC STL)`;
   try {
     const exitCode = JSCPP.run(code, stdin || '', {
       stdio: {
@@ -218,15 +248,15 @@ function executeCppOrCJSCPP(language, code, stdin) {
       stderr: '',
       exitCode: typeof exitCode === 'number' ? exitCode : 0,
       executionTimeMs: Date.now() - start,
-      runtime: `${language.toUpperCase()} Sandbox (JSCPP)`,
+      runtime: runtimeLabel,
     };
   } catch (err) {
     return {
       stdout: stdout.trimEnd(),
-      stderr: err ? (err.message || String(err)) : 'Compilation/Runtime error',
+      stderr: formatJscppDiagnostic(language, code, err),
       exitCode: 1,
       executionTimeMs: Date.now() - start,
-      runtime: `${language.toUpperCase()} Sandbox (JSCPP)`,
+      runtime: runtimeLabel,
     };
   }
 }
@@ -509,13 +539,8 @@ app.get('/api/editor/snippets', authenticateToken, async (req, res) => {
   try {
     const targetUserId =
       req.user.role === 'ADMIN' && req.query.userId ? String(req.query.userId) : req.user.userId;
-    const snippets = await CodeSnippet.find({ userId: targetUserId })
-      .sort({ updatedAt: -1 })
-      .limit(30)
-      .lean();
-    return res.json({
-      snippets: snippets.map((s) => ({ ...s, id: s._id.toString(), userId: s.userId.toString() })),
-    });
+    const snippets = await snippetRepo.listSnippetsByUserId(targetUserId, 30);
+    return res.json({ snippets });
   } catch (err) {
     console.error('List snippets error:', err);
     return res.status(500).json({ error: 'Failed to load snippets' });
@@ -528,13 +553,11 @@ app.post('/api/editor/snippets', authenticateToken, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0].message });
     }
-    const snippet = await CodeSnippet.create({
+    const snippet = await snippetRepo.createSnippet({
       ...parsed.data,
       userId: req.user.userId, // Strictly from verified session!
     });
-    return res.status(201).json({
-      snippet: { ...snippet.toObject(), id: snippet._id.toString(), userId: snippet.userId.toString() },
-    });
+    return res.status(201).json({ snippet });
   } catch (err) {
     console.error('Save snippet error:', err);
     return res.status(500).json({ error: 'Failed to save snippet' });
@@ -543,15 +566,15 @@ app.post('/api/editor/snippets', authenticateToken, async (req, res) => {
 
 app.delete('/api/editor/snippets/:id', authenticateToken, async (req, res) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    if (!isValidRecordId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid snippet ID' });
     }
-    const existing = await CodeSnippet.findById(req.params.id);
+    const existing = await snippetRepo.findSnippetById(req.params.id);
     if (!existing) return res.status(404).json({ error: 'Snippet not found' });
-    if (existing.userId.toString() !== req.user.userId && req.user.role !== 'ADMIN') {
+    if (existing.userId !== req.user.userId && req.user.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Forbidden: You can only delete your own snippets.' });
     }
-    await CodeSnippet.deleteOne({ _id: existing._id });
+    await snippetRepo.deleteSnippetById(existing.id);
     return res.json({ deleted: true });
   } catch (err) {
     console.error('Delete snippet error:', err);
@@ -560,7 +583,11 @@ app.delete('/api/editor/snippets/:id', authenticateToken, async (req, res) => {
 });
 
 if (require.main === module) {
-  startServiceWithMongo({ app, port: PORT, serviceName: 'editor-service' });
+  startServiceWithDb({ app, port: PORT, serviceName: 'editor-service' });
 }
 
-module.exports = { app };
+module.exports = {
+  app,
+  executeCppOrCJSCPP,
+  formatJscppDiagnostic,
+};

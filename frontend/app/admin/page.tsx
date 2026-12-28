@@ -227,7 +227,8 @@ function getAdminInitials(name: string) {
 }
 
 export default function AdminPanelPage() {
-  const { user, setAuth, logout } = useAuthStore();
+  const { user, logoutPhase, setAuth, logout } = useAuthStore();
+  const isLoggingOut = logoutPhase !== 'idle';
   const [tab, setTab] = useState<AdminSection>('dashboard');
 
   // Gate login
@@ -1015,8 +1016,8 @@ export default function AdminPanelPage() {
                 <span>{user.studentId}</span>
               </div>
             </div>
-            <button className={styles.logoutBtn} onClick={logout}>
-              <LogOut size={16} /> Secure logout
+            <button className={styles.logoutBtn} onClick={() => void logout()} disabled={isLoggingOut}>
+              <LogOut size={16} /> {isLoggingOut ? 'Signing out...' : 'Secure logout'}
             </button>
           </div>
         </aside>

@@ -520,7 +520,7 @@ export default function HomePage() {
       {/* SECTION 6: ONLINE ADMISSION BANNER */}
       <div className={styles.section}>
         <ScrollReveal>
-          <AdmissionCard />
+          <AdmissionCard showIdHighlights={false} />
         </ScrollReveal>
       </div>
 

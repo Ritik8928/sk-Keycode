@@ -579,3 +579,37 @@
     right: 10px;
   }
 }
+
+.logoutSpin {
+  animation: skLogoutSpin 0.8s linear infinite;
+}
+
+.signingOutPill {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+@keyframes skLogoutSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logoutSpin {
+    animation: none;
+  }
+}

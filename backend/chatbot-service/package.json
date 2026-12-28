@@ -13,7 +13,6 @@
     "express": "^4.21.2",
     "groq-sdk": "*",
     "helmet": "^8.0.0",
-    "mongoose": "^8.9.5",
     "morgan": "^1.10.0"
   }
 }

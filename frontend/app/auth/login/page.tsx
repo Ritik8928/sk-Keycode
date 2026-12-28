@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Eye, EyeOff, GraduationCap, ShieldCheck } from 'lucide-react';
 import { SERVICE_URLS } from '@/lib/api';
@@ -13,9 +14,14 @@ import styles from './page.module.css';
 
 type LoginMode = 'STUDENT' | 'ADMIN';
 
+const AUTH_EASE = [0.22, 1, 0.36, 1] as const;
+
 export default function LoginPage() {
   const router = useRouter();
+  const prefersReduced = useReducedMotion();
   const setAuth = useAuthStore((s) => s.setAuth);
+  const logoutPhase = useAuthStore((s) => s.logoutPhase);
+  const loginEntranceKey = useAuthStore((s) => s.loginEntranceKey);
   const [loginMode, setLoginMode] = useState<LoginMode>('STUDENT');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -89,13 +95,34 @@ export default function LoginPage() {
       ? `/auth/forgot-password?identifier=${encodeURIComponent(identifier.trim())}`
       : '/auth/forgot-password';
 
+  const holdEntrance = logoutPhase !== 'idle';
+
   return (
     <div className={styles.wrapper}>
       <AuthBackdropSvg />
 
-      <div className={styles.frameOuter}>
+      <motion.div
+        key={loginEntranceKey}
+        className={styles.frameOuter}
+        initial={prefersReduced ? false : { opacity: 0, y: 20, scale: 0.978 }}
+        animate={
+          holdEntrance
+            ? { opacity: 0, y: prefersReduced ? 0 : 20, scale: prefersReduced ? 1 : 0.978 }
+            : { opacity: 1, y: 0, scale: 1 }
+        }
+        transition={{ duration: prefersReduced ? 0 : 0.44, ease: AUTH_EASE }}
+      >
         <div className={styles.authCard}>
-          <aside className={styles.visualCol}>
+          <motion.aside
+            className={styles.visualCol}
+            initial={prefersReduced ? false : { opacity: 0, x: -14 }}
+            animate={
+              holdEntrance
+                ? { opacity: 0, x: prefersReduced ? 0 : -14 }
+                : { opacity: 1, x: 0 }
+            }
+            transition={{ duration: prefersReduced ? 0 : 0.46, delay: prefersReduced || holdEntrance ? 0 : 0.06, ease: AUTH_EASE }}
+          >
             <AuthWavePanel
               eyebrow={loginMode === 'ADMIN' ? 'ADMINISTRATION PORTAL' : 'A WISE QUOTE'}
               headlineLines={
@@ -109,9 +136,18 @@ export default function LoginPage() {
                   : 'You can achieve everything you want if you practice consistently, trust the process, and stick to your plan.'
               }
             />
-          </aside>
+          </motion.aside>
 
-          <section className={styles.formPanel}>
+          <motion.section
+            className={styles.formPanel}
+            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+            animate={
+              holdEntrance
+                ? { opacity: 0, y: prefersReduced ? 0 : 12 }
+                : { opacity: 1, y: 0 }
+            }
+            transition={{ duration: prefersReduced ? 0 : 0.42, delay: prefersReduced || holdEntrance ? 0 : 0.1, ease: AUTH_EASE }}
+          >
             <div className={styles.brandRow}>
               <img
                 src="/logo.svg"
@@ -246,9 +282,9 @@ export default function LoginPage() {
                 Restricted to authorized SK Classes administration only
               </p>
             )}
-          </section>
+          </motion.section>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

@@ -1,12 +1,5 @@
-const {
-  User,
-  StudentProfile,
-  Portfolio,
-  Project,
-  StudentProgress,
-  Course,
-  AdmissionApplication,
-} = require('./models');
+const { toIdString } = require('./repositories/common');
+const userRepo = require('./repositories/userRepo');
 
 const DEFAULT_COURSES = [
   {
@@ -51,21 +44,17 @@ const DEFAULT_COURSES = [
   },
 ];
 
-async function ensureDefaultCourses() {
+async function ensureDefaultCourses(conn = null) {
   for (const c of DEFAULT_COURSES) {
-    await Course.updateOne({ slug: c.slug }, { $setOnInsert: c }, { upsert: true });
+    await userRepo.ensureCourseSeeded(c, conn);
   }
 }
 
 /**
  * Generates sequential User Registration IDs in format S### (e.g., S001, S002).
  */
-async function generateNextRegistrationId() {
-  const existing = await User.find({
-    $or: [{ registrationId: { $regex: '^S\\d+$' } }, { studentId: { $regex: '^S\\d+$' } }],
-  })
-    .select({ registrationId: 1, studentId: 1 })
-    .lean();
+async function generateNextRegistrationId(conn = null) {
+  const existing = await userRepo.listStudentIdsMatchingPattern('^S[0-9]+$', conn);
 
   let maxSerial = 0;
   for (const row of existing) {
@@ -80,9 +69,7 @@ async function generateNextRegistrationId() {
   let serial = maxSerial + 1;
   while (true) {
     const candidate = `S${String(serial).padStart(3, '0')}`;
-    const exists = await User.exists({
-      $or: [{ registrationId: candidate }, { studentId: candidate }],
-    });
+    const exists = await userRepo.existsStudentIdentifier(candidate, conn);
     if (!exists) return candidate;
     serial += 1;
   }
@@ -91,19 +78,17 @@ async function generateNextRegistrationId() {
 /**
  * Generates sequential Official Student IDs in format SKS-0001-2026 (serial + registration year).
  */
-async function generateNextOfficialStudentId(year = new Date().getFullYear()) {
-  const regex = new RegExp(`^SKS-(\\d+)-${year}$`);
-  const existing = await User.find({
-    $or: [{ officialStudentId: { $regex: regex } }, { studentId: { $regex: regex } }],
-  })
-    .select({ officialStudentId: 1, studentId: 1 })
-    .lean();
+async function generateNextOfficialStudentId(year = new Date().getFullYear(), conn = null) {
+  const safeYear = Number.parseInt(String(year), 10) || new Date().getFullYear();
+  const sqlPattern = `^SKS-[0-9]+-${safeYear}$`;
+  const jsRegex = new RegExp(`^SKS-(\\d+)-${safeYear}$`);
+  const existing = await userRepo.listStudentIdsMatchingPattern(sqlPattern, conn);
 
   let maxSerial = 0;
   for (const row of existing) {
     for (const val of [row.officialStudentId, row.studentId]) {
       if (typeof val === 'string') {
-        const m = val.match(regex);
+        const m = val.match(jsRegex);
         if (m) {
           const num = Number.parseInt(m[1], 10);
           if (Number.isFinite(num) && num > maxSerial) maxSerial = num;
@@ -114,35 +99,31 @@ async function generateNextOfficialStudentId(year = new Date().getFullYear()) {
 
   let serial = maxSerial + 1;
   while (true) {
-    const candidate = `SKS-${String(serial).padStart(4, '0')}-${year}`;
-    const exists = await User.exists({
-      $or: [{ officialStudentId: candidate }, { studentId: candidate }],
-    });
+    const candidate = `SKS-${String(serial).padStart(4, '0')}-${safeYear}`;
+    const exists = await userRepo.existsStudentIdentifier(candidate, conn);
     if (!exists) return candidate;
     serial += 1;
   }
 }
 
-async function generateNextStudentId(role = 'STUDENT') {
+async function generateNextStudentId(role = 'STUDENT', conn = null) {
   const year = new Date().getFullYear();
   if (role !== 'ADMIN') {
-    return generateNextOfficialStudentId(year);
+    return generateNextOfficialStudentId(year, conn);
   }
   const prefix = `ADM-${year}-`;
-  const latest = await User.findOne({ studentId: { $regex: `^${prefix}\\d+$` } })
-    .sort({ studentId: -1 })
-    .select({ studentId: 1 })
-    .lean();
-  let serial = 1;
-  if (latest?.studentId) {
-    const tail = Number.parseInt(latest.studentId.slice(prefix.length), 10);
-    if (Number.isFinite(tail) && tail >= 1) {
-      serial = tail + 1;
+  const existing = await userRepo.listStudentIdsMatchingPattern(`^ADM-${year}-[0-9]+$`, conn);
+  let maxSerial = 0;
+  for (const row of existing) {
+    if (typeof row.studentId === 'string' && row.studentId.startsWith(prefix)) {
+      const tail = Number.parseInt(row.studentId.slice(prefix.length), 10);
+      if (Number.isFinite(tail) && tail > maxSerial) maxSerial = tail;
     }
   }
+  let serial = maxSerial + 1;
   while (true) {
     const candidate = `${prefix}${String(serial).padStart(5, '0')}`;
-    const exists = await User.exists({ studentId: candidate });
+    const exists = await userRepo.existsStudentIdentifier(candidate, conn);
     if (!exists) return candidate;
     serial += 1;
   }
@@ -159,14 +140,15 @@ function cleanAutoText(val, pattern) {
 
 function buildComposedUser(user, profile, portfolio, projects = [], progress = null, admission = null) {
   if (!user) return null;
-  const userId = user._id.toString();
+  const userId = toIdString(user.id || user._id);
   const contactInfo = portfolio?.contactInfo || {};
 
   // Only treat StudentProfile course/batch as explicit if linked to an admission or customized away from legacy defaults
   const hasExplicitProfile = Boolean(profile?.applicationId);
   const rawProfileCourse = profile?.course || null;
   const rawProfileBatch = profile?.batchTiming || null;
-  const legacyDefaultCourse = !hasExplicitProfile && rawProfileCourse === 'Full Stack' && rawProfileBatch === 'Evening';
+  const legacyDefaultCourse =
+    !hasExplicitProfile && rawProfileCourse === 'Full Stack' && rawProfileBatch === 'Evening';
 
   const resolvedApplicationId = profile?.applicationId || admission?.applicationId || null;
   const resolvedCourse =
@@ -177,7 +159,8 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
   const resolvedDob =
     profile?.dob || (admission?.dob ? new Date(admission.dob).toISOString().slice(0, 10) : null);
   const resolvedPhone = profile?.phone || contactInfo.phone || admission?.mobile || null;
-  const resolvedWhatsapp = profile?.whatsapp || contactInfo.whatsapp || admission?.whatsapp || resolvedPhone || null;
+  const resolvedWhatsapp =
+    profile?.whatsapp || contactInfo.whatsapp || admission?.whatsapp || resolvedPhone || null;
   const resolvedCity = profile?.city || contactInfo.city || admission?.city || null;
   const resolvedState = profile?.state || contactInfo.state || admission?.state || null;
 
@@ -189,7 +172,10 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
   const isLegacySkillDefault =
     !hasExplicitProfile && rawSkills.length === 1 && rawSkills[0] === 'Full Stack' && resolvedCourse !== 'Full Stack';
   const isLegacyLangDefault =
-    !hasExplicitProfile && rawLangs.length === 1 && rawLangs[0] === 'Full Stack' && resolvedCourse !== 'Full Stack';
+    !hasExplicitProfile &&
+    rawLangs.length === 1 &&
+    rawLangs[0] === 'Full Stack' &&
+    resolvedCourse !== 'Full Stack';
 
   return {
     id: userId,
@@ -234,7 +220,7 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
     programmingLanguages: isLegacyLangDefault ? [] : rawLangs,
     certificates: Array.isArray(portfolio?.certificates)
       ? portfolio.certificates.map((c) => ({
-          id: c._id ? c._id.toString() : undefined,
+          id: toIdString(c.id || c._id) || undefined,
           certificateUuid: c.certificateUuid || '',
           title: c.title,
           issuer: c.issuer,
@@ -247,7 +233,7 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
       : [],
     educationDetails: Array.isArray(portfolio?.educationDetails)
       ? portfolio.educationDetails.map((ed) => ({
-          id: ed._id ? ed._id.toString() : undefined,
+          id: toIdString(ed.id || ed._id) || undefined,
           degree: ed.degree,
           institution: ed.institution,
           year: ed.year,
@@ -268,8 +254,8 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
     websiteUrl: contactInfo.websiteUrl || null,
     isPublic: Boolean(portfolio?.isPublic),
     projects: (projects || []).map((p) => ({
-      id: p._id.toString(),
-      userId: p.userId.toString(),
+      id: toIdString(p.id || p._id),
+      userId: toIdString(p.userId),
       title: p.title,
       description: p.description,
       techStack: p.techStack,
@@ -290,128 +276,28 @@ function buildComposedUser(user, profile, portfolio, projects = [], progress = n
   };
 }
 
-async function findMatchingAdmissionForUser(user, profile) {
+async function loadFullUserByObjectId(userIdOrObj, conn = null) {
+  const uid = toIdString(userIdOrObj);
+  if (!uid) return null;
+  const user = await userRepo.findById(uid, conn);
   if (!user) return null;
-  if (profile?.applicationId) {
-    const exact = await AdmissionApplication.findOne({ applicationId: profile.applicationId }).lean();
-    if (exact) return exact;
-  }
-  return AdmissionApplication.findOne({
-    $or: [{ submittedByUserId: user._id }, { email: user.email }],
-  })
-    .sort({ status: 1, submittedAt: -1 })
-    .lean();
-}
-
-async function loadFullUserByObjectId(userObjId) {
-  const [user, profile, portfolio, projects, progress] = await Promise.all([
-    User.findById(userObjId).lean(),
-    StudentProfile.findOne({ userId: userObjId }).lean(),
-    Portfolio.findOne({ userId: userObjId }).lean(),
-    Project.find({ userId: userObjId }).sort({ createdAt: -1 }).lean(),
-    StudentProgress.findOne({ userId: userObjId }).lean(),
-  ]);
-  const admission = await findMatchingAdmissionForUser(user, profile);
-  return buildComposedUser(user, profile, portfolio, projects, progress, admission);
+  const bundle = await userRepo.loadUserRelatedData(user, conn);
+  return buildComposedUser(
+    bundle.user,
+    bundle.profile,
+    bundle.portfolio,
+    bundle.projects,
+    bundle.progress,
+    bundle.admission
+  );
 }
 
 /**
- * Ensures StudentProfile, Portfolio, and StudentProgress companion docs exist
+ * Ensures StudentProfile, Portfolio, and StudentProgress companion rows exist
  * for every User without overwriting already customized values.
  */
-async function ensureCompanionDocs(user, extra = {}) {
-  const chosenCourse = extra.course || null;
-  const batchTiming = extra.batchTiming || null;
-
-  await StudentProfile.updateOne(
-    { userId: user._id },
-    {
-      $setOnInsert: {
-        userId: user._id,
-        studentId: user.studentId,
-        registrationId: user.registrationId || extra.registrationId || null,
-        officialStudentId: user.officialStudentId || extra.officialStudentId || null,
-        applicationId: extra.applicationId || null,
-        firstName: user.firstName || extra.firstName || null,
-        middleName: user.middleName || extra.middleName || null,
-        lastName: user.lastName || extra.lastName || null,
-        fullName: user.name,
-        fatherName: extra.fatherName || null,
-        motherName: extra.motherName || null,
-        dob: extra.dob || null,
-        gender: extra.gender || null,
-        email: user.email,
-        phone: extra.phone || null,
-        whatsapp: extra.whatsapp || extra.phone || null,
-        address: extra.address || null,
-        city: extra.city || null,
-        state: extra.state || null,
-        pincode: extra.pincode || null,
-        course: chosenCourse,
-        batchTiming,
-        education: extra.education || null,
-        source: extra.source || null,
-        admissionMessage: extra.admissionMessage || null,
-      },
-    },
-    { upsert: true }
-  );
-
-  const portfolioRes = await Portfolio.findOneAndUpdate(
-    { userId: user._id },
-    {
-      $setOnInsert: {
-        userId: user._id,
-        studentId: user.studentId,
-        studentName: user.name,
-        email: user.email,
-        profilePhoto: extra.profilePhoto || '',
-        contactInfo: {
-          phone: extra.phone || '',
-          whatsapp: extra.whatsapp || extra.phone || '',
-          city: extra.city || '',
-          state: extra.state || '',
-          githubUrl: extra.githubUrl || '',
-          linkedinUrl: extra.linkedinUrl || '',
-          websiteUrl: extra.websiteUrl || '',
-        },
-        headline: extra.headline || '',
-        portfolioDescription: extra.bio || '',
-        skills: Array.isArray(extra.skills) ? extra.skills : [],
-        programmingLanguages: Array.isArray(extra.programmingLanguages)
-          ? extra.programmingLanguages
-          : [],
-        certificates: Array.isArray(extra.certificates) ? extra.certificates : [],
-        educationDetails: Array.isArray(extra.educationDetails)
-          ? extra.educationDetails
-          : extra.education
-          ? [{ degree: extra.education, institution: '', year: '', grade: '' }]
-          : [],
-        isPublic: false,
-      },
-    },
-    { upsert: true, new: true }
-  );
-
-  await StudentProgress.updateOne(
-    { userId: user._id },
-    {
-      $setOnInsert: {
-        userId: user._id,
-        streakDays: 1,
-        lastActiveDate: new Date().toISOString().slice(0, 10),
-        totalSolved: 0,
-        totalNotesRead: 0,
-        xp: 0,
-        completedLessons: [],
-        solvedProblems: [],
-        activities: [],
-      },
-    },
-    { upsert: true }
-  );
-
-  return portfolioRes;
+async function ensureCompanionDocs(user, extra = {}, conn = null) {
+  return userRepo.ensureCompanionDocs(user, extra, conn);
 }
 
 module.exports = {

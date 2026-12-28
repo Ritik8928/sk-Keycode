@@ -21,6 +21,15 @@ frontend/.env.local
 *.sqlite-journal
 *.db
 
+# Database backups, SQL dumps & integrity artifacts (preserve versioned schema migrations)
+backups/
+**/backups/
+*.dump
+*.ejson
+*.sha256
+mysql-*.sql
+!backend/shared/migrations/*.sql
+
 # Logs & OS files
 *.log
 npm-debug.log*

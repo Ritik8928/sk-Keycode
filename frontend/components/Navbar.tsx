@@ -9,6 +9,7 @@ import {
   CheckCheck,
   ClipboardList,
   GraduationCap,
+  Loader2,
   LogOut,
   Megaphone,
   Menu,
@@ -42,7 +43,8 @@ export default function Navbar() {
   const [selectedNotif, setSelectedNotif] = useState<StudentNotification | null>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  const { user, logout, refreshSession } = useAuthStore();
+  const { user, logoutPhase, logout, refreshSession } = useAuthStore();
+  const isLoggingOut = logoutPhase !== 'idle';
   const isStudent = Boolean(user && user.role === 'STUDENT');
   const {
     notifications,
@@ -242,13 +244,27 @@ export default function Navbar() {
                 <button
                   type="button"
                   className={`${styles.iconBtn} ${styles.logoutInline}`}
-                  onClick={logout}
-                  title={`Signed in as ${user.name} (Click to logout)`}
-                  aria-label="Logout"
+                  disabled={isLoggingOut}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setNotifOpen(false);
+                    setSelectedNotif(null);
+                    void logout();
+                  }}
+                  title={isLoggingOut ? 'Signing out...' : `Signed in as ${user.name} (Click to logout)`}
+                  aria-label={isLoggingOut ? 'Signing out...' : 'Logout'}
                 >
-                  <LogOut size={14} />
+                  {isLoggingOut ? (
+                    <Loader2 size={14} className={styles.logoutSpin} />
+                  ) : (
+                    <LogOut size={14} />
+                  )}
                 </button>
               </div>
+            ) : isLoggingOut ? (
+              <span className={styles.signingOutPill}>
+                <Loader2 size={13} className={styles.logoutSpin} /> Signing out...
+              </span>
             ) : (
               <Link href="/auth/login" className={styles.authBtn}>
                 Login
@@ -409,14 +425,19 @@ export default function Navbar() {
               <button
                 type="button"
                 className={styles.link}
+                disabled={isLoggingOut}
                 style={{ textAlign: 'left', color: 'var(--danger)' }}
                 onClick={() => {
-                  logout();
                   setMobileOpen(false);
+                  void logout();
                 }}
               >
-                Logout ({user.name})
+                {isLoggingOut ? 'Signing out...' : `Logout (${user.name})`}
               </button>
+            ) : isLoggingOut ? (
+              <span className={styles.link} style={{ color: 'var(--text-secondary)' }}>
+                Signing out...
+              </span>
             ) : (
               <Link href="/auth/login" className={styles.link} onClick={() => setMobileOpen(false)}>
                 Login

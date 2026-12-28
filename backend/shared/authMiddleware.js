@@ -2,7 +2,9 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const cookieParser = require('cookie-parser');
 const { connectDB } = require('./db');
-const { User, Session } = require('./models');
+const { toIdString } = require('./repositories/common');
+const userRepo = require('./repositories/userRepo');
+const sessionRepo = require('./repositories/sessionRepo');
 
 const SESSION_COOKIE_NAME = 'sk_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,9 +37,10 @@ function parseCookies(cookieHeader) {
 }
 
 function extractToken(req) {
-  const cookies = req.cookies && Object.keys(req.cookies).length > 0
-    ? req.cookies
-    : parseCookies(req.headers.cookie);
+  const cookies =
+    req.cookies && Object.keys(req.cookies).length > 0
+      ? req.cookies
+      : parseCookies(req.headers.cookie);
   if (cookies && cookies[SESSION_COOKIE_NAME]) {
     return cookies[SESSION_COOKIE_NAME];
   }
@@ -65,16 +68,15 @@ async function verifyRequestSession(req) {
   try {
     await connectDB();
 
-    const userId = decoded.userId || decoded.id || decoded.sub;
-    if (!userId) return null;
+    const userId = toIdString(decoded.userId || decoded.id || decoded.sub);
+    if (!userId || !decoded.jti) return null;
 
-    if (!decoded.jti) return null;
-    const session = await Session.findOne({ jti: decoded.jti }).lean();
+    const session = await sessionRepo.findSessionByJti(decoded.jti);
     if (!session || session.revokedAt || new Date(session.expiresAt) <= new Date()) {
       return null;
     }
 
-    const user = await User.findById(userId).lean();
+    const user = await userRepo.findById(userId);
     if (!user) return null;
     if (user.status !== 'ACTIVE') {
       const err = new Error('Account is inactive or suspended. Contact SK Classes Admin.');
@@ -83,8 +85,8 @@ async function verifyRequestSession(req) {
     }
 
     return {
-      id: user._id.toString(),
-      userId: user._id.toString(),
+      id: user.id,
+      userId: user.id,
       legacyId: user.legacyId || null,
       studentId: user.studentId,
       registrationId: user.registrationId || null,
@@ -167,15 +169,15 @@ async function createSessionForUser(user, req, res, options = {}) {
   const jwtExpiry = options.rememberMe ? '30d' : '7d';
   const jti = crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
   const expiresAt = new Date(Date.now() + ttlMs);
+  const userIdStr = toIdString(user.id || user._id);
 
-  await Session.create({
+  await sessionRepo.createSession({
     jti,
-    userId: user._id,
+    userId: userIdStr,
     userAgent: String(req.headers['user-agent'] || '').slice(0, 240),
     expiresAt,
   });
 
-  const userIdStr = user._id.toString();
   const token = jwt.sign(
     {
       sub: userIdStr,
@@ -191,8 +193,7 @@ async function createSessionForUser(user, req, res, options = {}) {
     { expiresIn: jwtExpiry }
   );
 
-  const isHttps =
-    req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
 
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
@@ -212,7 +213,7 @@ async function revokeSessionFromRequest(req, res) {
       const decoded = jwt.verify(token, getSessionSecret());
       if (decoded?.jti) {
         await connectDB();
-        await Session.updateOne({ jti: decoded.jti }, { $set: { revokedAt: new Date() } });
+        await sessionRepo.revokeSessionByJti(decoded.jti);
       }
     } catch {
       // ignore invalid tokens on logout

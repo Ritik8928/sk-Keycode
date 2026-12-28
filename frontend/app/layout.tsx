@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Plus_Jakarta_Sans, JetBrains_Mono, Playfair_Display } from 'next/font/google';
+import { Inter, Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import { Toaster } from 'sonner';
 import { ThemeProvider } from '@/components/ui/ThemeProvider';
 import { PageTransition } from '@/components/ui/MotionPrimitives';
@@ -12,10 +13,26 @@ import './globals.css';
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta' });
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
-const serif = Playfair_Display({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
+const serif = localFont({
+  src: [
+    {
+      path: './fonts/playfair-display/playfair-display-latin-500-normal.woff2',
+      weight: '500',
+      style: 'normal',
+    },
+    {
+      path: './fonts/playfair-display/playfair-display-latin-600-normal.woff2',
+      weight: '600',
+      style: 'normal',
+    },
+    {
+      path: './fonts/playfair-display/playfair-display-latin-700-normal.woff2',
+      weight: '700',
+      style: 'normal',
+    },
+  ],
   variable: '--font-serif',
+  display: 'swap',
 });
 
 export const viewport: Viewport = {

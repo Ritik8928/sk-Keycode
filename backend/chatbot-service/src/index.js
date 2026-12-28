@@ -7,8 +7,8 @@ const path = require('path');
 
 require('dotenv').config({ path: path.resolve(__dirname, '../../../.env'), override: false });
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo } = require('../../shared/db');
-const { ChatSession } = require('../../shared/models');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithDb } = require('../../shared/db');
+const chatRepo = require('../../shared/repositories/chatRepo');
 const { optionalAuth, cookieParser } = require('../../shared/authMiddleware');
 
 const app = express();
@@ -48,26 +48,20 @@ function assertSessionOwnership(sessionDoc, reqUser) {
 }
 
 async function getSessionMessages(sessionId, reqUser) {
-  const doc = await ChatSession.findOne({ sessionId }).lean();
+  const doc = await chatRepo.findChatSessionBySessionId(sessionId);
   if (!doc) return { allowed: true, messages: [] };
   if (!assertSessionOwnership(doc, reqUser)) return { allowed: false, messages: [] };
-  return { allowed: true, messages: doc.messages || [] };
+  const messages = await chatRepo.loadMessagesForChatSession(doc.id);
+  return { allowed: true, messages };
 }
 
 async function appendMessages(sessionId, reqUser, newMsgs) {
-  const existing = await ChatSession.findOne({ sessionId });
-  if (existing && !assertSessionOwnership(existing, reqUser)) {
-    throw Object.assign(new Error('Forbidden chat session'), { statusCode: 403 });
-  }
-  await ChatSession.findOneAndUpdate(
-    { sessionId },
-    {
-      $setOnInsert: reqUser?.userId ? { sessionId } : { sessionId, userId: 'guest' },
-      $push: { messages: { $each: newMsgs } },
-      ...(reqUser?.userId ? { $set: { userId: reqUser.userId } } : {}),
-    },
-    { upsert: true, new: true }
-  );
+  return chatRepo.appendMessagesWithOwnership({
+    sessionId,
+    reqUser,
+    newMessages: newMsgs,
+    assertOwnership: assertSessionOwnership,
+  });
 }
 
 function buildSystemPrompt(pageContext = '/') {
@@ -162,11 +156,11 @@ app.get('/api/chatbot/history/:sessionId', optionalAuth, async (req, res) => {
 
 app.delete('/api/chatbot/history/:sessionId', optionalAuth, async (req, res) => {
   try {
-    const existing = await ChatSession.findOne({ sessionId: req.params.sessionId }).lean();
+    const existing = await chatRepo.findChatSessionBySessionId(req.params.sessionId);
     if (existing && !assertSessionOwnership(existing, req.user)) {
       return res.status(403).json({ error: 'Forbidden: Cannot delete another student chat session.' });
     }
-    await ChatSession.deleteOne({ sessionId: req.params.sessionId });
+    await chatRepo.deleteChatSessionBySessionId(req.params.sessionId);
     return res.json({ cleared: true });
   } catch (err) {
     console.error('Clear history error:', err);
@@ -360,7 +354,7 @@ app.post('/api/chatbot/message', optionalAuth, async (req, res) => {
 });
 
 if (require.main === module) {
-  startServiceWithMongo({ app, port: PORT, serviceName: 'chatbot-service' });
+  startServiceWithDb({ app, port: PORT, serviceName: 'chatbot-service' });
 }
 
 module.exports = { app };

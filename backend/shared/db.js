@@ -1,98 +1,56 @@
-const path = require('path');
-const fs = require('fs');
-const dotenv = require('dotenv');
-const mongoose = require('mongoose');
-
-/**
- * Load environment variables from service .env and workspace root .env
- * without overwriting variables already injected by the host runtime.
- */
-function loadBackendEnv() {
-  const isAuthStandalone =
-    !require.main || (require.main.filename && require.main.filename.includes('auth-service'));
-  const candidates = [
-    path.resolve(process.cwd(), '.env'),
-    path.resolve(__dirname, '..', '..', '.env'),
-    ...(isAuthStandalone ? [path.resolve(__dirname, '..', 'auth-service', '.env')] : []),
-  ];
-  for (const envPath of candidates) {
-    if (fs.existsSync(envPath)) {
-      dotenv.config({ path: envPath, override: false });
-    }
-  }
-}
+const {
+  loadBackendEnv,
+  resolveMysqlConfig,
+  getSafeMysqlSummary,
+  getPool,
+  pingMysql,
+  query,
+  withTransaction,
+  closeMysqlPool,
+} = require('./mysqlPool');
 
 loadBackendEnv();
 
-const globalCache =
-  global.__skMongoCache || (global.__skMongoCache = { conn: null, promise: null, uri: null });
-
-function resolveMongoConfig() {
-  const isProd = process.env.NODE_ENV === 'production';
-  const rawUri = isProd
-    ? process.env.MONGODB_URI_PROD || process.env.MONGODB_URI
-    : process.env.MONGODB_URI_DEV || process.env.MONGODB_URI;
-
-  const fallbackLocal = 'mongodb://127.0.0.1:27017/sk_keycode_dev';
-  const uri = (rawUri && rawUri.trim()) || fallbackLocal;
-
-  const explicitDbName =
-    process.env.MONGODB_DB_NAME ||
-    (isProd ? process.env.MONGODB_DB_NAME_PROD : process.env.MONGODB_DB_NAME_DEV);
-
-  // If using localhost/skchat legacy default from chatbot-service, unify to sk_keycode_*
-  const isLegacySkchat = /\/skchat(\?|$)/.test(uri);
-  const defaultDbName = isProd ? 'sk_keycode_prod' : 'sk_keycode_dev';
-  const dbName = explicitDbName || (isLegacySkchat ? defaultDbName : undefined);
-
-  return { uri, dbName, isProd, isAtlas: uri.startsWith('mongodb+srv://') };
-}
+const globalDbState =
+  global.__skDbState ||
+  (global.__skDbState = {
+    connected: false,
+    promise: null,
+    key: null,
+    lastError: null,
+  });
 
 /**
- * Reusable singleton Mongoose connection with connection pooling.
- * Avoids opening duplicate connections across hot reloads or shared imports.
+ * Establishes and validates the shared singleton MySQL connection pool.
  */
 async function connectDB() {
-  if (globalCache.conn && mongoose.connection.readyState === 1) {
-    return globalCache.conn;
+  const cfg = resolveMysqlConfig();
+  const key = `${cfg.host}:${cfg.port}:${cfg.database}:${cfg.isProd}`;
+
+  if (globalDbState.connected && globalDbState.key === key) {
+    return getPool();
+  }
+  if (globalDbState.promise && globalDbState.key === key) {
+    return globalDbState.promise;
   }
 
-  const { uri, dbName, isProd, isAtlas } = resolveMongoConfig();
-
-  if (globalCache.promise && globalCache.uri === uri) {
-    return globalCache.promise;
-  }
-
-  mongoose.set('strictQuery', true);
-
-  const options = {
-    maxPoolSize: isProd ? 15 : 8,
-    minPoolSize: 1,
-    serverSelectionTimeoutMS: 25000,
-    connectTimeoutMS: 25000,
-    socketTimeoutMS: 45000,
-    family: 4,
-    retryWrites: true,
-    w: 'majority',
-  };
-  if (dbName) {
-    options.dbName = dbName;
-  }
-
-  globalCache.uri = uri;
-  globalCache.promise = (async () => {
+  globalDbState.key = key;
+  globalDbState.promise = (async () => {
     let lastErr;
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        const m = await mongoose.connect(uri, options);
-        globalCache.conn = m;
-        const hostInfo = isAtlas ? 'MongoDB Atlas' : m.connection.host;
+        const ok = await pingMysql();
+        if (!ok) throw new Error('MySQL ping query failed');
+        globalDbState.connected = true;
+        globalDbState.lastError = null;
         console.log(
-          `[MongoDB] Connected (${hostInfo} | db=${m.connection.name} | env=${isProd ? 'production' : 'development'})`
+          `[MySQL] Connected (${cfg.host}:${cfg.port} | db=${cfg.database} | env=${cfg.isProd ? 'production' : 'development'})`
         );
-        return m;
+        return getPool();
       } catch (err) {
         lastErr = err;
+        globalDbState.connected = false;
+        globalDbState.lastError = err && err.message ? err.message : 'MySQL connection failed';
         if (attempt < 3) {
           await new Promise((r) => setTimeout(r, attempt * 1000));
         }
@@ -100,22 +58,30 @@ async function connectDB() {
     }
     throw lastErr;
   })().catch((err) => {
-    globalCache.promise = null;
+    globalDbState.promise = null;
+    globalDbState.connected = false;
     throw err;
   });
 
-  return globalCache.promise;
+  return globalDbState.promise;
 }
 
 function getConnectionStatus() {
-  const states = ['disconnected', 'connected', 'connecting', 'disconnecting'];
-  const { isAtlas, isProd } = resolveMongoConfig();
+  const summary = getSafeMysqlSummary();
+  const state = globalDbState.connected
+    ? 'connected'
+    : globalDbState.promise
+    ? 'connecting'
+    : 'disconnected';
   return {
-    state: states[mongoose.connection.readyState] || 'unknown',
-    connected: mongoose.connection.readyState === 1,
-    database: mongoose.connection.name || null,
-    provider: isAtlas ? 'mongodb-atlas' : 'mongodb',
-    environment: isProd ? 'production' : 'development',
+    state,
+    connected: Boolean(globalDbState.connected),
+    database: summary.database,
+    provider: 'mysql',
+    environment: summary.environment,
+    host: summary.host,
+    port: summary.port,
+    sslEnabled: summary.sslEnabled,
   };
 }
 
@@ -125,13 +91,12 @@ function requireDbMiddleware(req, res, next) {
     .then(() => next())
     .catch(() =>
       res.status(503).json({
-        error:
-          'MongoDB Atlas database is currently unreachable. Please whitelist your active IP (or 0.0.0.0/0) in Atlas Network Access.',
+        error: 'MySQL database is currently unreachable. Verify database configuration and server connectivity.',
       })
     );
 }
 
-function startServiceWithMongo({ app, port, serviceName, onConnected }) {
+function startServiceWithDb({ app, port, serviceName, onConnected }) {
   let didRunOnConnected = false;
   let timer = null;
 
@@ -143,7 +108,7 @@ function startServiceWithMongo({ app, port, serviceName, onConnected }) {
         await onConnected();
       }
     } catch (err) {
-      console.warn(`[${serviceName}] Waiting for MongoDB Atlas (retrying in 5s):`, err.message);
+      console.warn(`[${serviceName}] Waiting for MySQL database (retrying in 5s):`, err.message);
       if (!timer) {
         timer = setTimeout(() => {
           timer = null;
@@ -160,20 +125,21 @@ function startServiceWithMongo({ app, port, serviceName, onConnected }) {
 }
 
 async function disconnectDB() {
-  globalCache.promise = null;
-  globalCache.conn = null;
-  globalCache.uri = null;
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.disconnect();
-  }
+  globalDbState.promise = null;
+  globalDbState.connected = false;
+  globalDbState.key = null;
+  await closeMysqlPool();
 }
 
 module.exports = {
   connectDB,
   disconnectDB,
   getConnectionStatus,
-  resolveMongoConfig,
+  getPool,
+  pingMysql,
+  query,
+  withTransaction,
+  resolveMysqlConfig,
   requireDbMiddleware,
-  startServiceWithMongo,
-  mongoose,
+  startServiceWithDb,
 };

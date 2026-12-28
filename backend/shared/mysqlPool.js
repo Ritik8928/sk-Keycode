@@ -189,6 +189,12 @@ function getPool() {
     multipleStatements: false,
   });
 
+  // Ensure server-side NOW(), DEFAULT CURRENT_TIMESTAMP(3), and ON UPDATE CURRENT_TIMESTAMP(3)
+  // always execute in UTC regardless of host OS timezone (e.g., Windows IST vs Airo UTC).
+  pool.on('connection', (rawConn) => {
+    rawConn.query("SET time_zone = '+00:00'");
+  });
+
   globalMysqlCache.pool = pool;
   globalMysqlCache.key = cacheKey;
   return pool;
@@ -204,7 +210,7 @@ async function createMigrationConnection({ includeDatabase = true } = {}) {
       'MySQL configuration is incomplete. Set MYSQL_HOST, MYSQL_PORT, MYSQL_USER, and MYSQL_PASSWORD in .env.'
     );
   }
-  return mysql.createConnection({
+  const conn = await mysql.createConnection({
     host: cfg.host,
     port: cfg.port,
     ...(includeDatabase && cfg.database ? { database: cfg.database } : {}),
@@ -216,6 +222,8 @@ async function createMigrationConnection({ includeDatabase = true } = {}) {
     timezone: 'Z',
     multipleStatements: false,
   });
+  await conn.query("SET time_zone = '+00:00'");
+  return conn;
 }
 
 async function pingMysql() {

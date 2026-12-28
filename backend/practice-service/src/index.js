@@ -5,8 +5,11 @@ const morgan = require('morgan');
 const { spawn } = require('child_process');
 const { z } = require('zod');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
-const { Assignment, Submission, User } = require('../../shared/models');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithDb } = require('../../shared/db');
+const { isValidRecordId } = require('../../shared/repositories/common');
+const curriculumRepo = require('../../shared/repositories/curriculumRepo');
+const submissionRepo = require('../../shared/repositories/submissionRepo');
+const userRepo = require('../../shared/repositories/userRepo');
 const { authenticateToken, isOwnerOrAdmin, cookieParser } = require('../../shared/authMiddleware');
 
 const app = express();
@@ -242,16 +245,10 @@ app.get('/api/practice/problems', async (req, res) => {
   try {
     const difficulty = req.query.difficulty ? String(req.query.difficulty) : undefined;
     const category = req.query.category ? String(req.query.category) : undefined;
-    const filter = {
-      isCodingChallenge: true,
-      ...(difficulty && difficulty !== 'All' ? { difficulty } : {}),
-      ...(category && category !== 'All' ? { category } : {}),
-    };
-    const problems = await Assignment.find(filter).sort({ order: 1 }).lean();
+    const problems = await curriculumRepo.listCodingProblems({ difficulty, category });
     return res.json({
       problems: problems.map((p) => ({
         ...p,
-        id: p._id.toString(),
         examples: safeJson(p.examplesJson, []),
         starterCode: safeJson(p.starterCodeJson, {}),
         testCases: safeJson(p.testCasesJson, []),
@@ -265,12 +262,11 @@ app.get('/api/practice/problems', async (req, res) => {
 
 app.get('/api/practice/problems/:slug', authenticateToken, async (req, res) => {
   try {
-    const p = await Assignment.findOne({ slug: req.params.slug, isCodingChallenge: true }).lean();
+    const p = await curriculumRepo.findAssignmentBySlug(req.params.slug, { isCodingChallenge: true });
     if (!p) return res.status(404).json({ error: 'Problem not found' });
     return res.json({
       problem: {
         ...p,
-        id: p._id.toString(),
         examples: safeJson(p.examplesJson, []),
         starterCode: safeJson(p.starterCodeJson, {}),
         testCases: safeJson(p.testCasesJson, []),
@@ -300,7 +296,7 @@ app.post('/api/practice/submit', authenticateToken, async (req, res) => {
     }
     const userId = req.user.userId;
     const { problemSlug, language, code } = parsed.data;
-    const problem = await Assignment.findOne({ slug: problemSlug }).lean();
+    const problem = await curriculumRepo.findAssignmentBySlug(problemSlug);
     if (!problem) return res.status(404).json({ error: 'Problem not found' });
 
     const testCases = safeJson(problem.testCasesJson, []);
@@ -316,9 +312,9 @@ app.post('/api/practice/submit', authenticateToken, async (req, res) => {
       });
     }
 
-    const submission = await Submission.create({
+    const submission = await submissionRepo.createSubmission({
       userId,
-      assignmentId: problem._id,
+      assignmentId: problem.id,
       problemSlug: problem.slug,
       language,
       code,
@@ -329,7 +325,7 @@ app.post('/api/practice/submit', authenticateToken, async (req, res) => {
     });
 
     return res.status(201).json({
-      submission: { ...submission.toObject(), id: submission._id.toString() },
+      submission,
       ...evalResult,
     });
   } catch (err) {
@@ -345,34 +341,18 @@ app.get('/api/practice/submissions/:userId', authenticateToken, async (req, res)
   try {
     const rawParam = req.params.userId.trim();
     let targetUserId = rawParam === 'me' ? req.user.userId : rawParam;
-    if (!mongoose.isValidObjectId(targetUserId)) {
-      const upper = targetUserId.toUpperCase();
-      const u = await User.findOne(
-        { $or: [{ studentId: upper }, { registrationId: upper }, { officialStudentId: upper }] },
-        { _id: 1 }
-      ).lean();
-      targetUserId = u ? u._id.toString() : '';
+    if (!isValidRecordId(targetUserId)) {
+      const u = await userRepo.findByAnyStudentId(targetUserId);
+      targetUserId = u ? u.id : '';
     }
 
     if (!targetUserId || !isOwnerOrAdmin(req.user, targetUserId)) {
       return res.status(403).json({ error: 'Forbidden: You can only view your own submissions.' });
     }
 
-    const submissions = await Submission.find({ userId: targetUserId })
-      .populate('assignmentId', 'slug title difficulty')
-      .sort({ createdAt: -1 })
-      .limit(30)
-      .lean();
+    const submissions = await submissionRepo.findSubmissionsByUserWithAssignment(targetUserId, 30);
 
-    return res.json({
-      submissions: submissions.map((s) => ({
-        ...s,
-        id: s._id.toString(),
-        problem: s.assignmentId
-          ? { slug: s.assignmentId.slug, title: s.assignmentId.title, difficulty: s.assignmentId.difficulty }
-          : undefined,
-      })),
-    });
+    return res.json({ submissions });
   } catch (err) {
     console.error('Submissions fetch error:', err);
     return res.status(500).json({ error: 'Failed to load submissions' });
@@ -380,7 +360,7 @@ app.get('/api/practice/submissions/:userId', authenticateToken, async (req, res)
 });
 
 if (require.main === module) {
-  startServiceWithMongo({ app, port: PORT, serviceName: 'practice-service' });
+  startServiceWithDb({ app, port: PORT, serviceName: 'practice-service' });
 }
 
 module.exports = { app };

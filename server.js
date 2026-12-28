@@ -2,7 +2,7 @@
  * Unified Production Server for SK-KeyCode (GoDaddy Managed Node.js / Airo)
  *
  * Runs Next.js (production build) and all 8 Express microservices in a single
- * Node.js process bound to 0.0.0.0:${PORT}, sharing one Mongoose connection pool.
+ * Node.js process bound to 0.0.0.0:${PORT}, sharing one mysql2/promise pool.
  */
 const http = require('http');
 const path = require('path');
@@ -15,7 +15,8 @@ const HOST = process.env.HOST || '0.0.0.0';
 const express = require('express');
 const next = require(require.resolve('next', { paths: [path.join(__dirname, 'frontend'), __dirname] }));
 
-const { connectDB, disconnectDB, getConnectionStatus, mongoose } = require('./backend/shared/db');
+const { connectDB, disconnectDB, getConnectionStatus, pingMysql } = require('./backend/shared/db');
+const { isMysqlConfigured, getSafeMysqlSummary } = require('./backend/shared/mysqlPool');
 
 const { app: authApp, onConnected: initAuth } = require('./backend/auth-service/src/index');
 const { app: notesApp, onConnected: initNotes } = require('./backend/notes-service/src/index');
@@ -46,11 +47,11 @@ let httpServer = null;
 let isShuttingDown = false;
 let shutdownPromise = null;
 let nextReady = false;
+let dbReady = false;
 let hooksCompleted = false;
 let hooksPromise = null;
 let lastDbError = null;
 let reconnectTimer = null;
-let reconnectAttempts = 0;
 
 function runStartupHooksOnce() {
   if (hooksCompleted) return Promise.resolve();
@@ -70,40 +71,48 @@ function runStartupHooksOnce() {
   return hooksPromise;
 }
 
-function scheduleReconnect(delayMs) {
-  if (isShuttingDown || reconnectTimer) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    initDatabaseWithRetry();
-  }, delayMs);
-}
-
-async function initDatabaseWithRetry() {
-  if (isShuttingDown) return;
-  try {
-    await connectDB();
-    lastDbError = null;
-    reconnectAttempts = 0;
-    await runStartupHooksOnce();
-  } catch (err) {
-    reconnectAttempts += 1;
-    lastDbError = err && err.message ? err.message : 'MongoDB connection failed';
-    const delayMs = Math.min(5000 * Math.pow(1.5, Math.min(reconnectAttempts - 1, 4)), 30000);
-    console.warn(
-      `[UnifiedServer] MongoDB unavailable (attempt ${reconnectAttempts}, retrying in ${Math.round(delayMs / 1000)}s): ${lastDbError}`
-    );
-    scheduleReconnect(delayMs);
+async function verifyDatabaseHealth() {
+  if (isShuttingDown) {
+    return {
+      ready: false,
+      payload: {
+        status: 'shutting_down',
+        ready: false,
+        nextReady,
+        hooksCompleted,
+        database: { ...getConnectionStatus(), connected: false },
+        lastDbError,
+        services: SERVICES.map((s) => s.name),
+        uptimeSec: Math.round(process.uptime()),
+      },
+    };
   }
-}
 
-function buildReadinessPayload() {
-  const dbStatus = getConnectionStatus();
-  const ready = !isShuttingDown && nextReady && dbStatus.connected && hooksCompleted;
-  const status = isShuttingDown ? 'shutting_down' : ready ? 'ok' : 'not_ready';
+  let pingOk = false;
+  try {
+    pingOk = await pingMysql();
+    if (pingOk) {
+      dbReady = true;
+      lastDbError = null;
+    }
+  } catch (err) {
+    pingOk = false;
+    dbReady = false;
+    lastDbError = err && err.message ? err.message : 'MySQL readiness ping failed';
+  }
+
+  const baseDbStatus = getConnectionStatus();
+  const dbStatus = {
+    ...baseDbStatus,
+    state: pingOk ? 'connected' : 'disconnected',
+    connected: pingOk,
+  };
+
+  const ready = !isShuttingDown && nextReady && dbReady && pingOk && hooksCompleted;
   return {
     ready,
     payload: {
-      status,
+      status: ready ? 'ok' : 'not_ready',
       ready,
       nextReady,
       hooksCompleted,
@@ -134,9 +143,19 @@ function createGatewayApp() {
     });
   });
 
-  const handleReadiness = (_req, res) => {
-    const { ready, payload } = buildReadinessPayload();
-    return res.status(ready ? 200 : 503).json(payload);
+  const handleReadiness = async (_req, res) => {
+    try {
+      const { ready, payload } = await verifyDatabaseHealth();
+      return res.status(ready ? 200 : 503).json(payload);
+    } catch (err) {
+      return res.status(503).json({
+        status: 'not_ready',
+        ready: false,
+        nextReady,
+        hooksCompleted,
+        error: err && err.message ? err.message : 'Readiness check failed',
+      });
+    }
   };
 
   rootApp.get('/readyz', handleReadiness);
@@ -219,9 +238,9 @@ function gracefulShutdown(signal) {
 
     try {
       await disconnectDB();
-      console.log('[UnifiedServer] MongoDB disconnected.');
+      console.log('[UnifiedServer] MySQL pool closed.');
     } catch (err) {
-      console.error('[UnifiedServer] MongoDB disconnect error:', err);
+      console.error('[UnifiedServer] MySQL pool close error:', err);
     }
 
     try {
@@ -240,23 +259,6 @@ function gracefulShutdown(signal) {
   return shutdownPromise;
 }
 
-mongoose.connection.on('connected', () => {
-  lastDbError = null;
-});
-
-mongoose.connection.on('error', (err) => {
-  lastDbError = err && err.message ? err.message : 'MongoDB connection error';
-  console.error('[UnifiedServer] MongoDB error:', lastDbError);
-});
-
-mongoose.connection.on('disconnected', () => {
-  if (!isShuttingDown) {
-    lastDbError = lastDbError || 'MongoDB disconnected';
-    console.warn('[UnifiedServer] MongoDB disconnected; scheduling reconnect.');
-    scheduleReconnect(5000);
-  }
-});
-
 process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.once('SIGINT', () => gracefulShutdown('SIGINT'));
 
@@ -270,6 +272,18 @@ process.on('uncaughtException', (err) => {
 });
 
 async function start() {
+  if (!isMysqlConfigured()) {
+    const summary = getSafeMysqlSummary();
+    throw new Error(
+      `Missing required MySQL configuration (host=${summary.host}, database=${summary.database}). Set MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, and MYSQL_PASSWORD.`
+    );
+  }
+
+  console.log('[UnifiedServer] Verifying MySQL database connection and startup hooks...');
+  await connectDB();
+  dbReady = true;
+  await runStartupHooksOnce();
+
   console.log('[UnifiedServer] Preparing Next.js production application...');
   await nextApp.prepare();
   nextReady = true;
@@ -296,13 +310,12 @@ async function start() {
   });
 
   console.log(
-    `[UnifiedServer] Listening on http://${HOST}:${PORT} (env=${process.env.NODE_ENV || 'development'})`
+    `[UnifiedServer] Listening on http://${HOST}:${PORT} (env=${process.env.NODE_ENV || 'development'} | db=${getSafeMysqlSummary().database})`
   );
-  initDatabaseWithRetry();
 }
 
 start().catch(async (err) => {
-  console.error('[UnifiedServer] Fatal startup failure:', err);
+  console.error('[UnifiedServer] Fatal startup failure:', err && err.message ? err.message : err);
   try {
     await disconnectDB();
   } catch {

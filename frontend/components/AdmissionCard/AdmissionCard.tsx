@@ -5,7 +5,11 @@ import { ArrowRight, CheckCircle2, GraduationCap, MessageCircle } from 'lucide-r
 import { getWhatsAppEnquiryUrl } from '@/lib/api';
 import styles from './AdmissionCard.module.css';
 
-export default function AdmissionCard() {
+interface AdmissionCardProps {
+  showIdHighlights?: boolean;
+}
+
+export default function AdmissionCard({ showIdHighlights = true }: AdmissionCardProps) {
   return (
     <section className={styles.card} aria-label="New Admission Banner">
       <div className={styles.inner}>
@@ -22,8 +26,12 @@ export default function AdmissionCard() {
           </p>
           <div className={styles.highlights}>
             <span><CheckCircle2 size={15} color="#10b981" /> Morning / Evening / Weekend Batches</span>
-            <span><CheckCircle2 size={15} color="#10b981" /> Instant Application ID (APP#####)</span>
-            <span><CheckCircle2 size={15} color="#10b981" /> Personal Student ID &amp; Portal</span>
+            {showIdHighlights && (
+              <>
+                <span><CheckCircle2 size={15} color="#10b981" /> Instant Application ID (APP#####)</span>
+                <span><CheckCircle2 size={15} color="#10b981" /> Personal Student ID &amp; Portal</span>
+              </>
+            )}
           </div>
         </div>
 

@@ -5,8 +5,11 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const { z } = require('zod');
 
-const { getConnectionStatus, requireDbMiddleware, startServiceWithMongo, mongoose } = require('../../shared/db');
-const { Assignment, Portfolio, StudentProfile, StudentProgress, Submission, User } = require('../../shared/models');
+const { getConnectionStatus, requireDbMiddleware, startServiceWithDb, withTransaction } = require('../../shared/db');
+const { isValidRecordId } = require('../../shared/repositories/common');
+const progressRepo = require('../../shared/repositories/progressRepo');
+const submissionRepo = require('../../shared/repositories/submissionRepo');
+const userRepo = require('../../shared/repositories/userRepo');
 const { authenticateToken, requireAdmin, isOwnerOrAdmin, cookieParser } = require('../../shared/authMiddleware');
 
 const app = express();
@@ -28,53 +31,14 @@ app.use(express.json({ limit: '1mb' }));
 
 app.use(requireDbMiddleware);
 
-function todayStr() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 async function resolveTargetUserId(paramId) {
   const cleaned = String(paramId || '').trim();
   if (!cleaned) return null;
-  if (!mongoose.isValidObjectId(cleaned)) {
-    const upper = cleaned.toUpperCase();
-    const u = await User.findOne(
-      { $or: [{ studentId: upper }, { registrationId: upper }, { officialStudentId: upper }] },
-      { _id: 1 }
-    ).lean();
-    return u ? u._id.toString() : null;
+  if (!isValidRecordId(cleaned)) {
+    const u = await userRepo.findByAnyStudentId(cleaned);
+    return u ? u.id : null;
   }
   return cleaned;
-}
-
-async function ensureProgressDoc(userId) {
-  const today = todayStr();
-  const doc = await StudentProgress.findOneAndUpdate(
-    { userId },
-    {
-      $setOnInsert: {
-        userId,
-        streakDays: 1,
-        lastActiveDate: today,
-        totalSolved: 0,
-        totalNotesRead: 0,
-        xp: 0,
-        completedLessons: [],
-        solvedProblems: [],
-        activities: [],
-      },
-    },
-    { upsert: true, new: true }
-  );
-  return doc;
-}
-
-function calcNextStreak(doc) {
-  const today = todayStr();
-  if (doc.lastActiveDate === today) return doc.streakDays || 1;
-  const prev = new Date(doc.lastActiveDate);
-  const curr = new Date(today);
-  const diffDays = Math.round((curr - prev) / (1000 * 60 * 60 * 24));
-  return diffDays === 1 ? (doc.streakDays || 0) + 1 : 1;
 }
 
 function formatProgressResponse(doc, challengeCertificate = null) {
@@ -83,7 +47,7 @@ function formatProgressResponse(doc, challengeCertificate = null) {
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
     .slice(0, 20)
     .map((a) => ({
-      id: a._id ? a._id.toString() : `${a.type}-${a.title}`,
+      id: a.id || `${a.type}-${a.title}`,
       type: a.type,
       title: a.title,
       xpEarned: a.xpEarned,
@@ -92,7 +56,7 @@ function formatProgressResponse(doc, challengeCertificate = null) {
 
   return {
     stats: {
-      userId: doc.userId.toString(),
+      userId: doc.userId,
       streakDays: doc.streakDays,
       lastActiveDate: doc.lastActiveDate,
       totalSolved: doc.totalSolved,
@@ -106,80 +70,79 @@ function formatProgressResponse(doc, challengeCertificate = null) {
   };
 }
 
-async function getUniqueSolvedCount(userId, progressDoc) {
+async function getUniqueSolvedCount(userId, progressDoc, conn = null) {
   const solvedSet = new Set(
     (progressDoc?.solvedProblems || []).map((p) => p.problemSlug).filter(Boolean)
   );
-  const acceptedSubs = await Submission.find(
-    { userId, status: 'ACCEPTED' },
-    { problemSlug: 1 }
-  ).lean();
-  for (const s of acceptedSubs) {
-    if (s.problemSlug) solvedSet.add(s.problemSlug);
+  const acceptedSlugs = await submissionRepo.findAcceptedProblemSlugsByUser(userId, conn);
+  for (const slug of acceptedSlugs) {
+    solvedSet.add(slug);
   }
   const uniqueCount = solvedSet.size;
   if (progressDoc && uniqueCount > (progressDoc.totalSolved || 0)) {
     progressDoc.totalSolved = uniqueCount;
-    await progressDoc.save();
+    await progressRepo.updateTotalSolved(userId, uniqueCount, conn);
   }
   return Math.max(uniqueCount, progressDoc?.totalSolved || 0);
 }
 
 async function ensureChallengeCertificateIfEligible(userId, progressDoc) {
-  const solvedCount = await getUniqueSolvedCount(userId, progressDoc);
-  if (solvedCount < 10) {
-    return { eligible: false, solvedCount, certificate: null, newlyUnlocked: false };
-  }
+  return withTransaction(async (conn) => {
+    const solvedCount = await getUniqueSolvedCount(userId, progressDoc, conn);
+    if (solvedCount < 10) {
+      return { eligible: false, solvedCount, certificate: null, newlyUnlocked: false };
+    }
 
-  const [userDoc, profileDoc, portfolioDoc] = await Promise.all([
-    User.findById(userId).lean(),
-    StudentProfile.findOne({ userId }).lean(),
-    Portfolio.findOne({ userId }),
-  ]);
+    const userDoc = await userRepo.findById(userId, conn);
+    const profileDoc = await userRepo.findProfileByUserId(userId, conn);
+    const portfolioDoc = await userRepo.getPortfolioByUserId(userId, conn, { lock: true });
 
-  if (!userDoc || !portfolioDoc) {
-    return { eligible: true, solvedCount, certificate: null, newlyUnlocked: false };
-  }
+    if (!userDoc || !portfolioDoc) {
+      return { eligible: true, solvedCount, certificate: null, newlyUnlocked: false };
+    }
 
-  let existing = (portfolioDoc.certificates || []).find(
-    (c) => c.certificateUuid && String(c.certificateUuid).startsWith('SKC-CERT-')
-  );
-  let newlyUnlocked = false;
+    let existing = (portfolioDoc.certificates || []).find(
+      (c) => c.certificateUuid && String(c.certificateUuid).startsWith('SKC-CERT-')
+    );
+    let newlyUnlocked = false;
 
-  if (!existing) {
-    const year = new Date().getFullYear();
-    const certificateUuid = `SKC-CERT-${year}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const courseLabel = '10 Coding Challenges Mastery Program';
-    portfolioDoc.certificates.push({
-      certificateUuid,
-      title: '10 Coding Challenges Completion Certificate',
-      issuer: 'SK Classes',
-      courseName: courseLabel,
-      teacherName: 'Sahil Khan',
-      issueDate: todayStr(),
-      solvedCount,
-      credentialUrl: `/portfolio/${userDoc.studentId}#certificate`,
-    });
-    await portfolioDoc.save();
-    existing = portfolioDoc.certificates[portfolioDoc.certificates.length - 1];
-    newlyUnlocked = true;
-  }
+    if (!existing) {
+      const year = new Date().getFullYear();
+      const certificateUuid = `SKC-CERT-${year}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const courseLabel = '10 Coding Challenges Mastery Program';
+      existing = await userRepo.addPortfolioCertificate(
+        portfolioDoc.id,
+        {
+          certificateUuid,
+          title: '10 Coding Challenges Completion Certificate',
+          issuer: 'SK Classes',
+          courseName: courseLabel,
+          teacherName: 'Sahil Khan',
+          issueDate: progressRepo.todayStr(),
+          solvedCount,
+          credentialUrl: `/portfolio/${userDoc.studentId}#certificate`,
+        },
+        conn
+      );
+      newlyUnlocked = true;
+    }
 
-  const certObj = {
-    certificateUuid: existing.certificateUuid,
-    title: existing.title,
-    issuer: existing.issuer || 'SK Classes',
-    courseName: existing.courseName || '10 Coding Challenges Mastery Program',
-    teacherName: existing.teacherName || 'Sahil Khan',
-    issueDate: existing.issueDate || todayStr(),
-    solvedCount: Math.max(solvedCount, existing.solvedCount || 10),
-    studentName: userDoc.name,
-    studentId: userDoc.studentId,
-    enrolledCourse: profileDoc?.course || 'Full Stack',
-    credentialUrl: existing.credentialUrl || `/portfolio/${userDoc.studentId}#certificate`,
-  };
+    const certObj = {
+      certificateUuid: existing.certificateUuid,
+      title: existing.title,
+      issuer: existing.issuer || 'SK Classes',
+      courseName: existing.courseName || '10 Coding Challenges Mastery Program',
+      teacherName: existing.teacherName || 'Sahil Khan',
+      issueDate: existing.issueDate || progressRepo.todayStr(),
+      solvedCount: Math.max(solvedCount, existing.solvedCount || 10),
+      studentName: userDoc.name,
+      studentId: userDoc.studentId,
+      enrolledCourse: profileDoc?.course || 'Full Stack',
+      credentialUrl: existing.credentialUrl || `/portfolio/${userDoc.studentId}#certificate`,
+    };
 
-  return { eligible: true, solvedCount, certificate: certObj, newlyUnlocked };
+    return { eligible: true, solvedCount, certificate: certObj, newlyUnlocked };
+  });
 }
 
 app.get('/health', (_req, res) => {
@@ -188,7 +151,7 @@ app.get('/health', (_req, res) => {
 
 app.get('/api/progress/me', authenticateToken, async (req, res) => {
   try {
-    const doc = await ensureProgressDoc(req.user.userId);
+    const doc = await progressRepo.loadProgressBundle(req.user.userId);
     const certState = await ensureChallengeCertificateIfEligible(req.user.userId, doc);
     return res.json(formatProgressResponse(doc, certState.certificate));
   } catch (err) {
@@ -199,7 +162,7 @@ app.get('/api/progress/me', authenticateToken, async (req, res) => {
 
 app.post('/api/progress/certificate/claim', authenticateToken, async (req, res) => {
   try {
-    const doc = await ensureProgressDoc(req.user.userId);
+    const doc = await progressRepo.loadProgressBundle(req.user.userId);
     const certState = await ensureChallengeCertificateIfEligible(req.user.userId, doc);
     if (!certState.eligible || !certState.certificate) {
       return res.status(403).json({
@@ -221,17 +184,8 @@ app.post('/api/progress/certificate/claim', authenticateToken, async (req, res) 
 
 app.get('/api/progress/admin/overview', authenticateToken, requireAdmin, async (_req, res) => {
   try {
-    const docs = await StudentProgress.find({}).sort({ xp: -1 }).lean();
-    return res.json({
-      progressRecords: docs.map((d) => ({
-        userId: d.userId.toString(),
-        xp: d.xp,
-        streakDays: d.streakDays,
-        totalNotesRead: d.totalNotesRead,
-        totalSolved: d.totalSolved,
-        lastActiveDate: d.lastActiveDate,
-      })),
-    });
+    const progressRecords = await progressRepo.listAllProgressOverview();
+    return res.json({ progressRecords });
   } catch {
     return res.status(500).json({ error: 'Failed to load student progress overview' });
   }
@@ -248,7 +202,7 @@ app.get('/api/progress/:userId', authenticateToken, async (req, res) => {
       });
     }
 
-    const doc = await ensureProgressDoc(targetUserId);
+    const doc = await progressRepo.loadProgressBundle(targetUserId);
     const certState = await ensureChallengeCertificateIfEligible(targetUserId, doc);
     return res.json(formatProgressResponse(doc, certState.certificate));
   } catch (err) {
@@ -269,32 +223,14 @@ app.post('/api/progress/note-complete', authenticateToken, async (req, res) => {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0].message });
     }
-    const userId = req.user.userId;
-    const { subjectSlug, topicSlug, topicTitle } = parsed.data;
-
-    const doc = await ensureProgressDoc(userId);
-    const already = (doc.completedLessons || []).some(
-      (l) => l.subjectSlug === subjectSlug && l.topicSlug === topicSlug
+    const { alreadyCompleted, bundle } = await progressRepo.recordNoteCompletionTx(
+      req.user.userId,
+      parsed.data
     );
-
-    if (already) {
-      return res.json({ alreadyCompleted: true, stats: formatProgressResponse(doc).stats });
-    }
-
-    doc.completedLessons.push({ subjectSlug, topicSlug, completedAt: new Date() });
-    doc.activities.push({
-      type: 'NOTE_COMPLETED',
-      title: `Completed note: ${topicTitle || topicSlug}`,
-      xpEarned: 25,
-      createdAt: new Date(),
+    return res.status(alreadyCompleted ? 200 : 201).json({
+      alreadyCompleted,
+      stats: formatProgressResponse(bundle).stats,
     });
-    doc.streakDays = calcNextStreak(doc);
-    doc.lastActiveDate = todayStr();
-    doc.xp = (doc.xp || 0) + 25;
-    doc.totalNotesRead = (doc.totalNotesRead || 0) + 1;
-    await doc.save();
-
-    return res.status(201).json({ alreadyCompleted: false, stats: formatProgressResponse(doc).stats });
   } catch (err) {
     console.error('Note complete error:', err);
     return res.status(500).json({ error: 'Failed to record note completion' });
@@ -314,64 +250,25 @@ app.post('/api/progress/problem-solved', authenticateToken, async (req, res) => 
       return res.status(400).json({ error: parsed.error.issues[0].message });
     }
     const userId = req.user.userId;
-    const { problemSlug, problemTitle, difficulty } = parsed.data;
+    const { alreadySolved, bundle } = await progressRepo.recordProblemSolvedTx(userId, parsed.data);
+    const certState = await ensureChallengeCertificateIfEligible(userId, bundle);
 
-    const doc = await ensureProgressDoc(userId);
-    const already = (doc.solvedProblems || []).some((p) => p.problemSlug === problemSlug);
-    if (already) {
-      const certState = await ensureChallengeCertificateIfEligible(userId, doc);
-      return res.json({
-        alreadySolved: true,
-        ...formatProgressResponse(doc, certState.certificate),
-        newlyUnlocked: certState.newlyUnlocked,
-      });
-    }
-
-    const acceptedSubmission = await Submission.findOne(
-      { userId, problemSlug, status: 'ACCEPTED' },
-      { _id: 1 }
-    ).lean();
-    if (!acceptedSubmission) {
-      return res.status(403).json({
-        error: 'An accepted submission in Challenges is required before recording problem completion.',
-      });
-    }
-
-    const problemDoc = await Assignment.findOne({ slug: problemSlug }, { difficulty: 1, title: 1 }).lean();
-    const resolvedDifficulty = problemDoc?.difficulty || difficulty;
-    const resolvedTitle = problemDoc?.title || problemTitle || problemSlug;
-
-    const xpMap = { Easy: 30, Medium: 60, Hard: 100, Difficult: 120 };
-    const xp = xpMap[resolvedDifficulty] || 50;
-
-    doc.solvedProblems.push({ problemSlug, difficulty: resolvedDifficulty, solvedAt: new Date() });
-    doc.activities.push({
-      type: 'PROBLEM_SOLVED',
-      title: `Solved: ${resolvedTitle} (${resolvedDifficulty})`,
-      xpEarned: xp,
-      createdAt: new Date(),
-    });
-    doc.streakDays = calcNextStreak(doc);
-    doc.lastActiveDate = todayStr();
-    doc.xp = (doc.xp || 0) + xp;
-    doc.totalSolved = (doc.totalSolved || 0) + 1;
-    await doc.save();
-
-    const certState = await ensureChallengeCertificateIfEligible(userId, doc);
-
-    return res.status(201).json({
-      alreadySolved: false,
-      ...formatProgressResponse(doc, certState.certificate),
+    return res.status(alreadySolved ? 200 : 201).json({
+      alreadySolved,
+      ...formatProgressResponse(bundle, certState.certificate),
       newlyUnlocked: certState.newlyUnlocked,
     });
   } catch (err) {
+    if (err?.statusCode === 403) {
+      return res.status(403).json({ error: err.message });
+    }
     console.error('Problem solved error:', err);
     return res.status(500).json({ error: 'Failed to record problem completion' });
   }
 });
 
 if (require.main === module) {
-  startServiceWithMongo({ app, port: PORT, serviceName: 'progress-service' });
+  startServiceWithDb({ app, port: PORT, serviceName: 'progress-service' });
 }
 
 module.exports = { app };
