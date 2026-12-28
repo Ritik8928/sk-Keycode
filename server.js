@@ -17,6 +17,7 @@ const next = require(require.resolve('next', { paths: [path.join(__dirname, 'fro
 
 const { connectDB, disconnectDB, getConnectionStatus, pingMysql } = require('./backend/shared/db');
 const { isMysqlConfigured, getSafeMysqlSummary } = require('./backend/shared/mysqlPool');
+const { runMigrate } = require('./backend/shared/migrate');
 
 const { app: authApp, onConnected: initAuth } = require('./backend/auth-service/src/index');
 const { app: notesApp, onConnected: initNotes } = require('./backend/notes-service/src/index');
@@ -279,8 +280,9 @@ async function start() {
     );
   }
 
-  console.log('[UnifiedServer] Verifying MySQL database connection and startup hooks...');
+  console.log('[UnifiedServer] Verifying MySQL database connection, schema migrations, and startup hooks...');
   await connectDB();
+  await runMigrate();
   dbReady = true;
   await runStartupHooksOnce();
 

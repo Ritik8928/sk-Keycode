@@ -8,6 +8,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+if (String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production') {
+  console.error(
+    '[start-all] Refusing to start the multi-process development orchestrator in NODE_ENV=production. Run "npm start" or "node server.js" instead.'
+  );
+  process.exit(1);
+}
+
 function getLanUrls(port = 3000) {
   const urls = [];
   const nets = os.networkInterfaces();
