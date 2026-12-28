@@ -45,41 +45,81 @@ function parseBoolEnv(raw, defaultValue) {
   return defaultValue;
 }
 
-function parseDsnFallback() {
+function parseSslModeEnv(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return undefined;
+  const norm = String(raw).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'required', 'preferred', 'verify_ca', 'verify_identity', 'on'].includes(norm)) {
+    return true;
+  }
+  if (['0', 'false', 'no', 'disabled', 'off'].includes(norm)) {
+    return false;
+  }
+  return undefined;
+}
+
+function parseDsnFallback(suffix = '') {
   const rawDsn = pickFirstEnv([
-    process.env.NODE_ENV === 'production' ? 'MYSQL_URL_PROD' : 'MYSQL_URL_DEV',
+    ...(suffix ? [`MYSQL_URL${suffix}`] : []),
     'MYSQL_URL',
+    ...(suffix ? [`DB_URL${suffix}`] : []),
+    'DB_URL',
     'DATABASE_URL',
   ]);
   if (!rawDsn || !/^mysql2?:\/\//i.test(rawDsn)) return null;
   try {
     const u = new URL(rawDsn);
-    const sslParam = u.searchParams.get('ssl') || u.searchParams.get('ssl-mode') || '';
+    const sslParam =
+      u.searchParams.get('ssl') ||
+      u.searchParams.get('ssl-mode') ||
+      u.searchParams.get('sslmode') ||
+      '';
     return {
       host: u.hostname || '',
       port: u.port ? Number.parseInt(u.port, 10) : 3306,
       database: u.pathname ? u.pathname.replace(/^\//, '') : '',
       user: u.username ? decodeURIComponent(u.username) : '',
       password: u.password ? decodeURIComponent(u.password) : '',
-      sslRequested: Boolean(sslParam && !['false', '0', 'disabled'].includes(sslParam.toLowerCase())),
+      sslRequested: Boolean(
+        sslParam && !['false', '0', 'disabled', 'off', 'no'].includes(sslParam.toLowerCase())
+      ),
     };
   } catch {
     return null;
   }
 }
 
-function resolveSslOptions(dsnSslRequested) {
-  const rawSsl = pickFirstEnv(['MYSQL_SSL', 'DB_SSL']);
-  const useSsl = rawSsl ? parseBoolEnv(rawSsl, false) : Boolean(dsnSslRequested);
+function resolveSslOptions(dsnSslRequested, suffix = '') {
+  const rawSsl = pickFirstEnv([
+    ...(suffix ? [`MYSQL_SSL${suffix}`] : []),
+    'MYSQL_SSL',
+    ...(suffix ? [`MYSQL_SSL_MODE${suffix}`] : []),
+    'MYSQL_SSL_MODE',
+    ...(suffix ? [`DB_SSL${suffix}`] : []),
+    'DB_SSL',
+    ...(suffix ? [`DB_SSL_MODE${suffix}`] : []),
+    'DB_SSL_MODE',
+  ]);
+  const parsedMode = rawSsl ? parseSslModeEnv(rawSsl) : undefined;
+  const useSsl = parsedMode !== undefined ? parsedMode : Boolean(dsnSslRequested);
   if (!useSsl) return undefined;
 
   const rejectUnauthorized = parseBoolEnv(
-    pickFirstEnv(['MYSQL_SSL_REJECT_UNAUTHORIZED', 'DB_SSL_REJECT_UNAUTHORIZED']),
+    pickFirstEnv([
+      ...(suffix ? [`MYSQL_SSL_REJECT_UNAUTHORIZED${suffix}`] : []),
+      'MYSQL_SSL_REJECT_UNAUTHORIZED',
+      ...(suffix ? [`DB_SSL_REJECT_UNAUTHORIZED${suffix}`] : []),
+      'DB_SSL_REJECT_UNAUTHORIZED',
+    ]),
     true
   );
   const sslOpts = { rejectUnauthorized };
 
-  const caPath = pickFirstEnv(['MYSQL_SSL_CA_PATH', 'DB_SSL_CA_PATH']);
+  const caPath = pickFirstEnv([
+    ...(suffix ? [`MYSQL_SSL_CA_PATH${suffix}`] : []),
+    'MYSQL_SSL_CA_PATH',
+    ...(suffix ? [`DB_SSL_CA_PATH${suffix}`] : []),
+    'DB_SSL_CA_PATH',
+  ]);
   if (caPath && fs.existsSync(caPath)) {
     sslOpts.ca = fs.readFileSync(caPath, 'utf8');
   }
@@ -89,18 +129,19 @@ function resolveSslOptions(dsnSslRequested) {
 /**
  * Resolves MySQL connection configuration without logging or returning secrets
  * outside the returned config object.
+ * Priority: MYSQL_<KEY>_(PROD|DEV) -> MYSQL_<KEY> -> DB_<KEY>_(PROD|DEV) -> DB_<KEY> -> DSN URL.
  */
 function resolveMysqlConfig() {
   const isProd = process.env.NODE_ENV === 'production';
   const suffix = isProd ? '_PROD' : '_DEV';
-  const dsn = parseDsnFallback();
+  const dsn = parseDsnFallback(suffix);
 
   const host =
     pickFirstEnv([`MYSQL_HOST${suffix}`, 'MYSQL_HOST', `DB_HOST${suffix}`, 'DB_HOST']) ||
     dsn?.host ||
     '';
   const portRaw = pickFirstEnv([`MYSQL_PORT${suffix}`, 'MYSQL_PORT', `DB_PORT${suffix}`, 'DB_PORT']);
-  const port = portRaw ? Number.parseInt(portRaw, 10) : dsn?.port || 3306;
+  const parsedPort = portRaw ? Number.parseInt(portRaw, 10) : dsn?.port || 3306;
   const database =
     pickFirstEnv([
       `MYSQL_DATABASE${suffix}`,
@@ -109,6 +150,8 @@ function resolveMysqlConfig() {
       'MYSQL_DB_NAME',
       `DB_NAME${suffix}`,
       'DB_NAME',
+      `DB_DATABASE${suffix}`,
+      'DB_DATABASE',
     ]) ||
     dsn?.database ||
     (isProd ? 'sk_keycode_prod' : 'sk_keycode_dev');
@@ -121,17 +164,22 @@ function resolveMysqlConfig() {
     dsn?.password ||
     '';
 
-  const limitRaw = pickFirstEnv(['MYSQL_CONNECTION_LIMIT', 'DB_CONNECTION_LIMIT']);
+  const limitRaw = pickFirstEnv([
+    `MYSQL_CONNECTION_LIMIT${suffix}`,
+    'MYSQL_CONNECTION_LIMIT',
+    `DB_CONNECTION_LIMIT${suffix}`,
+    'DB_CONNECTION_LIMIT',
+  ]);
   const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : isProd ? 15 : 8;
   const connectionLimit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(parsedLimit, 50) : 10;
 
   return {
     host,
-    port: Number.isFinite(port) && port > 0 ? port : 3306,
+    port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3306,
     database,
     user,
     password,
-    ssl: resolveSslOptions(dsn?.sslRequested),
+    ssl: resolveSslOptions(dsn?.sslRequested, suffix),
     connectionLimit,
     isProd,
   };
@@ -161,11 +209,13 @@ function getPool() {
   const cfg = resolveMysqlConfig();
   if (!cfg.host || !cfg.user || !cfg.database) {
     throw new Error(
-      'MySQL configuration is incomplete. Set MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, and MYSQL_PASSWORD in .env.'
+      'MySQL configuration is incomplete. Set MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, and MYSQL_PASSWORD (or DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD).'
     );
   }
 
-  const cacheKey = `${cfg.host}:${cfg.port}:${cfg.database}:${cfg.user}:${cfg.isProd}:${Boolean(cfg.ssl)}`;
+  const cacheKey = `${cfg.host}:${cfg.port}:${cfg.database}:${cfg.user}:${cfg.isProd}:${Boolean(cfg.ssl)}:${
+    cfg.ssl ? Boolean(cfg.ssl.rejectUnauthorized) : 'none'
+  }`;
   if (globalMysqlCache.pool && globalMysqlCache.key === cacheKey) {
     return globalMysqlCache.pool;
   }
@@ -207,7 +257,7 @@ async function createMigrationConnection({ includeDatabase = true } = {}) {
   const cfg = resolveMysqlConfig();
   if (!cfg.host || !cfg.user) {
     throw new Error(
-      'MySQL configuration is incomplete. Set MYSQL_HOST, MYSQL_PORT, MYSQL_USER, and MYSQL_PASSWORD in .env.'
+      'MySQL configuration is incomplete. Set MYSQL_HOST, MYSQL_PORT, MYSQL_USER, and MYSQL_PASSWORD (or DB_HOST, DB_PORT, DB_USER, and DB_PASSWORD).'
     );
   }
   const conn = await mysql.createConnection({
