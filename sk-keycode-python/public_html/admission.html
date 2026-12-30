@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online Admission Form — Join SK Classes | SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/pages.css" />
+  <link rel="stylesheet" href="/assets/css/admission.css" />
+</head>
+<body>
+  <main class="adm-wrapper">
+    <div class="adm-header">
+      <div class="adm-badge">Admissions Open &bull; Morning / Afternoon / Evening</div>
+      <h1 class="adm-title">SK Classes Official Admission Form</h1>
+      <p style="color:var(--text-secondary);font-size:0.94rem">Complete all 3 steps to receive your instant Application ID (APP#####) and downloadable A4 receipt PDF.</p>
+    </div>
+
+    <div class="adm-stepper" id="adm-stepper"></div>
+    <div class="adm-progress-track"><div class="adm-progress-fill" id="adm-progress-fill" style="width:33.33%"></div></div>
+
+    <form class="adm-card" id="adm-form">
+      <div id="adm-step-body"></div>
+
+      <div class="adm-actions">
+        <button type="button" class="adm-btn-secondary" id="adm-prev-btn">Back</button>
+        <div style="display:flex;gap:10px;align-items:center">
+          <button type="button" class="adm-btn-secondary" id="adm-reset-btn">Clear Draft</button>
+          <button type="submit" class="sk-submit-btn" id="adm-next-btn">Next Step &rarr;</button>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/pages/admission.js"></script>
+</body>
+</html>

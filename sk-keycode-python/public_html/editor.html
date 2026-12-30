@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeLab Browser IDE — SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/lab.css" />
+</head>
+<body>
+  <main class="lab-wrapper">
+    <div class="lab-toolbar">
+      <div class="lab-left-tools">
+        <select id="ed-lang" class="lab-select" aria-label="Programming Language">
+          <option value="javascript">JavaScript (Web Worker)</option>
+          <option value="python">Python 3 (Pyodide WASM Worker)</option>
+          <option value="sql">SQL (sql.js SQLite WASM Worker)</option>
+          <option value="cpp">C++ (JSCPP Subset Worker)</option>
+          <option value="c">C (JSCPP Subset Worker)</option>
+          <option value="java">Java (External Sandbox / Status)</option>
+        </select>
+        <input id="ed-title" class="lab-title-input" value="My Solution" placeholder="Snippet title..." />
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button type="button" id="ed-save-btn" class="lab-save-btn">Save Snippet</button>
+        <button type="button" id="ed-reset-btn" class="lab-save-btn">Reset Template</button>
+        <button type="button" id="ed-run-btn" class="lab-run-btn">&#9654; Run Code</button>
+      </div>
+    </div>
+
+    <div id="ed-runtime-banner" class="lab-notice-banner"></div>
+
+    <div class="lab-workspace">
+      <section class="lab-pane">
+        <div class="lab-pane-head">
+          <span>SOURCE CODE EDITOR</span>
+          <span id="ed-lang-label" style="color:var(--primary)">JAVASCRIPT</span>
+        </div>
+        <div id="ed-editor-mount" class="sk-editor-mount"></div>
+      </section>
+
+      <section class="lab-pane">
+        <div class="lab-pane-head">
+          <span>INPUT (STDIN) &amp; TERMINAL OUTPUT</span>
+          <span id="ed-runtime-ms" style="color:var(--primary)">Ready</span>
+        </div>
+        <div class="lab-io-body">
+          <div>
+            <div style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:6px;display:flex;justify-content:space-between">
+              <span>Standard Input (stdin / readline)</span>
+              <button type="button" id="ed-clear-out" style="border:none;background:none;color:var(--primary);cursor:pointer;font-size:0.78rem;font-weight:600">Clear Output</button>
+            </div>
+            <textarea id="ed-stdin" class="lab-stdin" placeholder="Optional stdin inputs separated by newline..."></textarea>
+          </div>
+          <pre id="ed-output" class="lab-output">Click "Run Code" to execute inside an isolated browser Web Worker.</pre>
+        </div>
+      </section>
+    </div>
+
+    <section class="snippets-bar">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="font-family:var(--font-jakarta);font-size:1.06rem;font-weight:700">Saved Code Snippets</h2>
+        <span style="font-size:0.82rem;color:var(--text-secondary)" id="ed-snippets-hint">Sign in to save &amp; sync snippets across devices</span>
+      </div>
+      <div class="snippets-grid" id="ed-snippets-grid"></div>
+    </section>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/monaco-loader.js"></script>
+  <script src="/assets/js/runners.js"></script>
+  <script src="/assets/js/pages/editor.js"></script>
+</body>
+</html>

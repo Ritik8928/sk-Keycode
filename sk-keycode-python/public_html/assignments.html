@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Published Assignments — SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/learning.css" />
+  <link rel="stylesheet" href="/assets/css/pages.css" />
+</head>
+<body>
+  <main class="lrn-wrapper" style="max-width:1000px" id="assignments-root">
+    <div style="margin-bottom:14px"><a href="/auth/login" id="asg-back-portal" style="font-size:0.85rem;font-weight:600;color:var(--text-secondary)">&larr; Back to Portal</a></div>
+    <div style="margin-bottom:22px">
+      <h1 class="lrn-title">Published Course Assignments</h1>
+      <p class="lrn-subtitle">Assignments published by SK Classes Admin appear here. Review instructions and submit your solution.</p>
+    </div>
+    <div id="assignments-list">
+      <div class="asg-card"><span class="sk-skeleton" style="height:120px"></span></div>
+    </div>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/pages/assignments.js"></script>
+</body>
+</html>

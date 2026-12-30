@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contact Us — SK Classes Panvel | SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/pages.css" />
+</head>
+<body>
+  <main class="page-wrapper" style="max-width:1100px">
+    <div class="page-hero">
+      <div class="page-eyebrow">&bull; Direct Counselling &amp; Support</div>
+      <h1 class="page-title">Contact SK Classes</h1>
+      <p class="page-subtitle">Have questions about batches, fees, university coding practicals, or our Full Stack &amp; DSA roadmap? Reach out directly or visit our Panvel campus.</p>
+    </div>
+
+    <div class="contact-grid">
+      <div class="contact-box">
+        <h2 style="font-family:var(--font-jakarta);font-size:1.12rem;font-weight:700;margin-bottom:18px">Campus &amp; Founder Details</h2>
+        <div class="contact-info-item">
+          <div><strong style="display:block;font-size:0.84rem">Institute &amp; Category</strong><p style="font-size:0.88rem;color:var(--text-secondary)">SK Classes &bull; Education</p></div>
+        </div>
+        <div class="contact-info-item">
+          <div><strong style="display:block;font-size:0.84rem">Founder &amp; Professor</strong><p style="font-size:0.88rem;color:var(--text-secondary)">Sahil Ibrahim Khan (Professor)</p></div>
+        </div>
+        <div class="contact-info-item">
+          <div><strong style="display:block;font-size:0.84rem">Address</strong><p style="font-size:0.88rem;color:var(--text-secondary)">Patel Mohalla, Near Jama Masjid, Panvel, Navi Mumbai, 410206, India</p></div>
+        </div>
+        <div class="contact-info-item">
+          <div><strong style="display:block;font-size:0.84rem">Mobile &amp; WhatsApp</strong><p style="font-size:0.88rem;color:var(--text-secondary)">+91 98202 14679 (WhatsApp: 9820214679)</p></div>
+        </div>
+        <div class="contact-info-item">
+          <div><strong style="display:block;font-size:0.84rem">Email</strong><p style="font-size:0.88rem;color:var(--text-secondary)">skclassess1@gmail.com</p></div>
+        </div>
+        <a id="sk-contact-wa" href="#" target="_blank" rel="noopener noreferrer" class="contact-whatsapp-btn">Chat on WhatsApp</a>
+      </div>
+
+      <div class="contact-box">
+        <h2 style="font-family:var(--font-jakarta);font-size:1.12rem;font-weight:700;margin-bottom:18px">Send an Enquiry</h2>
+        <form id="sk-contact-form" style="display:flex;flex-direction:column;gap:14px">
+          <div class="form-grid-2">
+            <div class="sk-field">
+              <label for="contact-name" class="sk-label">Full Name</label>
+              <input id="contact-name" class="sk-input" required placeholder="Enter your name" />
+            </div>
+            <div class="sk-field">
+              <label for="contact-phone" class="sk-label">Mobile Number</label>
+              <input id="contact-phone" class="sk-input" required type="tel" inputmode="numeric" maxlength="15" placeholder="10-digit mobile number" />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="sk-field">
+              <label for="contact-email" class="sk-label">Email Address</label>
+              <input id="contact-email" class="sk-input" required type="email" placeholder="you@example.com" />
+            </div>
+            <div class="sk-field">
+              <label for="contact-course" class="sk-label">Course / Topic</label>
+              <select id="contact-course" class="sk-select">
+                <option value="Full Stack Web Development">Full Stack Web Development</option>
+                <option value="C & C++ Programming">C &amp; C++ Programming</option>
+                <option value="Java & OOP Mastery">Java &amp; OOP Mastery</option>
+                <option value="Python & Data Structures">Python &amp; Data Structures</option>
+                <option value="SQL & Databases">SQL &amp; Databases</option>
+                <option value="Admission / Batch Timings">Admission / Batch Timings</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="sk-field">
+            <label for="contact-subject" class="sk-label">Subject</label>
+            <input id="contact-subject" class="sk-input" required placeholder="e.g. Evening batch timing and syllabus enquiry" />
+          </div>
+
+          <div class="sk-field">
+            <label for="contact-message" class="sk-label">Message</label>
+            <textarea id="contact-message" class="sk-textarea" required rows="4" placeholder="Write your question or enquiry details (min 10 characters)..."></textarea>
+          </div>
+
+          <button type="submit" id="sk-contact-submit" class="sk-submit-btn">Submit Enquiry</button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/pages/contact.js"></script>
+</body>
+</html>

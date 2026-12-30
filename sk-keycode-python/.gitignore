@@ -1,0 +1,22 @@
+# Python artifacts & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Environment files & secrets (NEVER commit credentials)
+.env
+.env.*
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

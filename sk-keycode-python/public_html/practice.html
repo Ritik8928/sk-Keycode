@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>100 Coding Challenges — Practice Arena | SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/lab.css" />
+</head>
+<body>
+  <main class="lab-wrapper">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:18px">
+      <div>
+        <h1 style="font-family:var(--font-jakarta);font-size:clamp(1.3rem,2vw,1.65rem);font-weight:700">100 Coding Challenges</h1>
+        <p style="font-size:0.9rem;color:var(--text-secondary)">Solve curated DSA &amp; core programming challenges with multi-test grading and instant XP.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap" id="pr-filters"></div>
+    </div>
+
+    <div class="pr-cert-card" id="pr-cert-banner"></div>
+
+    <div class="pr-layout">
+      <aside class="pr-problem-list">
+        <input id="pr-search" class="sk-input" style="padding:8px 11px;font-size:0.86rem;margin-bottom:6px" placeholder="Search 100 challenges..." />
+        <div id="pr-list-mount" style="display:flex;flex-direction:column;gap:8px">
+          <span class="sk-skeleton" style="height:260px"></span>
+        </div>
+      </aside>
+
+      <section class="pr-workspace" id="pr-workspace">
+        <span class="sk-skeleton" style="height:460px"></span>
+      </section>
+    </div>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/monaco-loader.js"></script>
+  <script src="/assets/js/runners.js"></script>
+  <script src="/assets/js/pages/practice.js"></script>
+</body>
+</html>

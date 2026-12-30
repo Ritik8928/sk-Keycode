@@ -1,0 +1,63 @@
+# SK KeyCode — GoDaddy cPanel Apache Routing & Security Configuration
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+ErrorDocument 404 /404.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # 1. Pass backend API, health checks, and Passenger WSGI paths untouched
+    RewriteRule ^(api|svc|livez|readyz)(/.*)?$ - [L]
+
+    # 2. Force HTTPS on production domain while preserving local/preview HTTP if needed
+    # (Enabled safely when SSL proxy or Apache HTTPS is active)
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # 3. Serve directory index pages without mod_dir trailing-slash loops
+    RewriteRule ^(notes|portfolio|admin)$ $1/index.html [L]
+
+    # 4. Serve existing physical files (HTML, CSS, JS, images, fonts) directly
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # 5. Dynamic Student Portfolio & Learning Notes routes
+    RewriteCond %{REQUEST_URI} !^/portfolio/(index\.html|view\.html)?/?$
+    RewriteRule ^portfolio/([^/]+)/?$ portfolio/view.html [L,QSA]
+
+    RewriteCond %{REQUEST_URI} !^/notes/(index\.html|subject\.html|topic\.html)?/?$
+    RewriteRule ^notes/([^/]+)/?$ notes/subject.html [L,QSA]
+
+    RewriteRule ^notes/([^/]+)/([^/]+)/?$ notes/topic.html [L,QSA]
+
+    # 6. Canonicalize trailing slashes on extensionless static routes
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(.+)/$ /$1 [R=301,L]
+
+    # 7. Clean extensionless HTML URLs (e.g. /about -> /about.html, /auth/login -> /auth/login.html)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME}.html -f
+    RewriteRule ^(.+)$ $1.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/html "access plus 0 seconds"
+    ExpiresByType application/json "access plus 0 seconds"
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType font/woff2 "access plus 1 year"
+</IfModule>

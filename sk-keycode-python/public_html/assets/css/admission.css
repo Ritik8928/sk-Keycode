@@ -1,0 +1,242 @@
+/* SK KeyCode — Admission Form & Official Success Receipt Styling */
+.adm-wrapper {
+  max-width: 840px;
+  margin: 0 auto;
+  padding: 36px 20px 80px;
+}
+
+.adm-header {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.adm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.adm-title {
+  font-family: var(--font-jakarta);
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.adm-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.adm-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.adm-step.active {
+  border-color: #111827;
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.adm-step.done {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.adm-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.adm-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  overflow: hidden;
+  margin-bottom: 22px;
+}
+
+.adm-progress-fill {
+  height: 100%;
+  background: #dc2626;
+  transition: width 0.25s ease;
+}
+
+.adm-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 26px;
+  box-shadow: var(--shadow-glow);
+}
+
+.adm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.adm-full {
+  grid-column: 1 / -1;
+}
+
+.adm-prefix-wrap {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.adm-prefix {
+  padding: 11px 12px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-size: 0.88rem;
+  border-right: 1px solid var(--border);
+}
+
+.adm-prefix-input {
+  border: none;
+  background: transparent;
+  padding: 11px 13px;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  width: 100%;
+  outline: none;
+}
+
+.adm-radio-group {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.adm-radio-opt {
+  flex: 1 1 90px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.adm-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.adm-btn-secondary {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Success Page */
+.success-wrapper {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px 20px 80px;
+  text-align: center;
+}
+
+.success-check {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  margin: 0 auto 16px;
+  background: #15803d;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 18px rgba(21, 128, 61, 0.22);
+}
+
+.success-id-box {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 28px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  margin: 12px auto 18px;
+}
+
+.success-id-val {
+  font-family: var(--font-mono);
+  font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+  font-weight: 700;
+  color: #b91c1c;
+}
+
+.success-bilingual {
+  max-width: 640px;
+  margin: 0 auto 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 18px;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+
+.success-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 30px;
+}
+
+@media (max-width: 680px) {
+  .adm-stepper,
+  .adm-grid {
+    grid-template-columns: 1fr;
+  }
+  .adm-card {
+    padding: 18px 14px;
+  }
+}

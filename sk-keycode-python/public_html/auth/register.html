@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Create Account — SK KeyCode | Student Registration</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/auth.css" />
+</head>
+<body>
+  <main class="auth-wrapper">
+    <div class="auth-frame-outer">
+      <div class="auth-card">
+        <aside class="auth-visual-col" id="reg-wave-mount"></aside>
+
+        <section class="auth-form-panel">
+          <div class="auth-brand-row">
+            <img src="/logo.svg" alt="SK Classes Logo" class="auth-brand-logo" />
+            <span class="auth-brand-title">SK KeyCode</span>
+          </div>
+
+          <div class="auth-form-center" id="reg-step-details">
+            <h1 class="auth-title">Create Account</h1>
+            <p class="auth-subtitle">We&apos;ll send a 6-digit OTP to verify your email</p>
+
+            <form class="auth-form-grid" id="reg-details-form">
+              <div class="auth-field">
+                <label for="reg-first-name" class="auth-label">First Name</label>
+                <input id="reg-first-name" required class="auth-input" placeholder="First name" />
+              </div>
+              <div class="auth-field">
+                <label for="reg-middle-name" class="auth-label">Middle Name (Optional)</label>
+                <input id="reg-middle-name" class="auth-input" placeholder="Middle name" />
+              </div>
+              <div class="auth-field">
+                <label for="reg-last-name" class="auth-label">Last Name</label>
+                <input id="reg-last-name" required class="auth-input" placeholder="Last name" />
+              </div>
+              <div class="auth-field">
+                <label for="reg-dob" class="auth-label">Date of Birth</label>
+                <input id="reg-dob" type="date" required class="auth-input" />
+              </div>
+              <div class="auth-field auth-full-span">
+                <label for="reg-email" class="auth-label">Email Address</label>
+                <input id="reg-email" type="email" required class="auth-input" placeholder="Enter your email" />
+              </div>
+              <div class="auth-field auth-full-span">
+                <label for="reg-mobile" class="auth-label">Mobile Number</label>
+                <input id="reg-mobile" type="tel" inputmode="numeric" maxlength="10" required class="auth-input" placeholder="10-digit mobile number" />
+              </div>
+              <div class="auth-field">
+                <label for="reg-password" class="auth-label">Password</label>
+                <div class="auth-input-wrap">
+                  <input id="reg-password" type="password" required minlength="6" class="auth-input auth-input-pw" placeholder="Min 6 chars" />
+                  <button type="button" class="auth-eye-btn" id="reg-eye-pw" aria-label="Show password"></button>
+                </div>
+              </div>
+              <div class="auth-field">
+                <label for="reg-confirm" class="auth-label">Confirm Password</label>
+                <div class="auth-input-wrap">
+                  <input id="reg-confirm" type="password" required minlength="6" class="auth-input auth-input-pw" placeholder="Re-enter" />
+                  <button type="button" class="auth-eye-btn" id="reg-eye-confirm" aria-label="Show confirm password"></button>
+                </div>
+              </div>
+              <div class="auth-strength-row auth-full-span sk-hidden" id="reg-strength-row">
+                <div class="auth-strength-track"><div class="auth-strength-fill" id="reg-strength-fill"></div></div>
+                <span class="auth-strength-label" id="reg-strength-label"></span>
+                <span class="auth-strength-label" id="reg-match-label"></span>
+              </div>
+              <div class="auth-full-span" style="margin-top:4px">
+                <button type="submit" class="auth-submit-btn" id="reg-send-otp-btn">Sign Up &amp; Verify Email</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="auth-form-center sk-hidden" id="reg-step-otp">
+            <h1 class="auth-title">Verify Your Email</h1>
+            <p class="auth-subtitle">Enter the 6-digit verification OTP sent to <strong id="reg-masked-email">your email</strong></p>
+
+            <div class="auth-warn-card sk-hidden" id="reg-email-note"></div>
+
+            <form class="auth-form" id="reg-otp-form">
+              <div class="auth-field">
+                <label for="reg-otp" class="auth-label">6-Digit Verification OTP</label>
+                <input id="reg-otp" inputmode="numeric" maxlength="6" required class="auth-input auth-otp-input" placeholder="000000" />
+              </div>
+              <button type="submit" class="auth-submit-btn" id="reg-verify-btn">Verify OTP &amp; Create Account</button>
+            </form>
+
+            <div class="auth-resend-row">
+              <button type="button" class="auth-text-btn" id="reg-resend-btn">Resend OTP</button>
+              <button type="button" class="auth-text-btn" id="reg-edit-btn">Edit Signup Details</button>
+            </div>
+          </div>
+
+          <p class="auth-footer-row" style="justify-content:center;gap:6px">
+            <span>Already have an account?</span>
+            <a href="/auth/login" class="auth-link">Sign In</a>
+          </p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/pages/auth-helpers.js"></script>
+  <script src="/assets/js/pages/auth-register.js"></script>
+</body>
+</html>

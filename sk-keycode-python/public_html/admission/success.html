@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admission Confirmed — Official Receipt | SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/pages.css" />
+  <link rel="stylesheet" href="/assets/css/admission.css" />
+</head>
+<body>
+  <main class="success-wrapper" id="adm-success-root">
+    <div class="success-check">&#10003;</div>
+    <h1 style="font-family:var(--font-jakarta);font-size:clamp(1.35rem,2.2vw,1.8rem);font-weight:700;margin-bottom:10px">Admission Application Submitted!</h1>
+    <div class="success-id-box">
+      <span style="font-size:0.74rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-secondary)">Instant Application ID</span>
+      <span class="success-id-val" id="adm-success-id">LOADING...</span>
+    </div>
+
+    <div class="success-bilingual">
+      <p>Your admission form has been recorded cleanly at SK Classes Panvel. Keep your Application ID safe and download the stamped receipt below.</p>
+      <p style="margin-top:8px;color:var(--text-primary);font-weight:500">आपका प्रवेश आवेदन सफलतापूर्वक दर्ज हो गया है। कृपया अपनी रसीद PDF डाउनलोड करें।</p>
+    </div>
+
+    <div class="success-btn-row">
+      <button type="button" class="sk-submit-btn" id="adm-download-pdf" disabled>Download Official Admission PDF</button>
+      <a href="/" class="adm-btn-secondary">Back to Home</a>
+    </div>
+
+    <div id="adm-preview-mount"></div>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/pdf.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/pages/admission-success.js"></script>
+</body>
+</html>

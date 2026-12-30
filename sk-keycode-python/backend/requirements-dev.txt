@@ -1,0 +1,2 @@
+# Optional test & lint dependencies for local/CI verification (not required on cPanel)
+pytest>=8.0.0,<8.4.0

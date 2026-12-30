@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SK AI Mentor — Coding &amp; Admission Tutor | SK KeyCode</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/assets/css/tokens.css" />
+  <link rel="stylesheet" href="/assets/css/base.css" />
+  <link rel="stylesheet" href="/assets/css/shell.css" />
+  <link rel="stylesheet" href="/assets/css/lab.css" />
+</head>
+<body>
+  <main class="cb-wrapper">
+    <div class="cb-shell">
+      <div class="cb-top">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:36px;height:36px;border-radius:9px;background:#111827;color:#fff;display:grid;place-items:center;font-weight:800">&#10024;</div>
+          <div>
+            <h1 style="font-family:var(--font-jakarta);font-size:1.08rem;font-weight:700">SK AI Mentor</h1>
+            <span style="font-size:0.78rem;color:var(--text-secondary)">Coding &amp; Admission Tutor &bull; 24/7 Learning Support</span>
+          </div>
+        </div>
+        <button type="button" id="cb-clear-btn" class="lab-save-btn">Clear Chat</button>
+      </div>
+
+      <div class="cb-messages" id="cb-messages"></div>
+
+      <div class="cb-prompts">
+        <button type="button" class="sk-chat-chip" data-cb-prompt="Explain pointers in C with a clear example">Pointers in C</button>
+        <button type="button" class="sk-chat-chip" data-cb-prompt="Explain Dynamic Programming vs Greedy">DP vs Greedy</button>
+        <button type="button" class="sk-chat-chip" data-cb-prompt="How does SK Classes admission work?">Admission &amp; PDF Guide</button>
+      </div>
+
+      <form class="cb-form" id="cb-form">
+        <input id="cb-input" class="sk-chat-input" placeholder="Ask a programming doubt, paste code, or enquire about SK Classes..." />
+        <button type="submit" id="cb-send-btn" class="sk-chat-send">Send</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/toast.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script src="/assets/js/icons.js"></script>
+  <script src="/assets/js/notifications.js"></script>
+  <script src="/assets/js/markdown.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script src="/assets/js/pages/chatbot.js"></script>
+</body>
+</html>
