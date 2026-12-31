@@ -1,0 +1,71 @@
+# ==============================================================================
+# SK KeyCode — GoDaddy cPanel Production Environment Variables Template
+# ==============================================================================
+# Place these variables either in:
+#   1) GoDaddy cPanel -> Setup Python App -> Environment variables, OR
+#   2) A server-only protected `backend/.env` file (chmod 600, never inside public_html/).
+# NEVER commit real passwords, API keys, or secrets to GitHub.
+#
+# Variable precedence in `backend/app/config.py` (when FLASK_ENV=production):
+#   - MYSQL_HOST_PROD -> MYSQL_HOST -> DB_HOST_PROD -> DB_HOST
+#   - MYSQL_PORT_PROD -> MYSQL_PORT -> DB_PORT_PROD -> DB_PORT (default: 3306)
+#   - MYSQL_DATABASE_PROD -> MYSQL_DATABASE -> MYSQL_DB_NAME* -> DB_NAME* -> DB_DATABASE*
+#   - MYSQL_USER_PROD -> MYSQL_USER -> DB_USER_PROD -> DB_USER
+#   - MYSQL_PASSWORD_PROD -> MYSQL_PASSWORD -> DB_PASSWORD_PROD -> DB_PASSWORD
+#   - Optional fallback: MYSQL_SOCKET / DB_SOCKET, or MYSQL_URL / DATABASE_URL DSN
+# ==============================================================================
+
+# --- Runtime & Proxy ---
+FLASK_ENV=production
+HOST=127.0.0.1
+PORT=5000
+TRUST_PROXY=true
+
+# --- Domain & CORS ---
+FRONTEND_URL=https://skclasses.in
+CORS_ORIGIN=https://skclasses.in,https://www.skclasses.in
+
+# --- Flask / JWT Session Secrets (REQUIRED in production; >= 32 random chars) ---
+SESSION_SECRET=REPLACE_WITH_64_CHAR_RANDOM_HEX_OR_URLSAFE_SECRET
+JWT_SECRET=REPLACE_WITH_64_CHAR_RANDOM_HEX_OR_URLSAFE_SECRET
+
+# --- Demo Seed Safety (MUST stay true in production) ---
+DISABLE_DEMO_SEED=true
+
+# --- Preserved Super Admin Account Reference ---
+ADMIN_USER_ID=AdminSK4679
+ADMIN_EMAIL=skclassess1@gmail.com
+# Keep blank after verifying AdminSK4679 login works from imported MySQL DB:
+ADMIN_INITIAL_PASSWORD=
+
+# --- GoDaddy cPanel MySQL Connection ---
+# Usually `localhost` for cPanel local MySQL, or GoDaddy's assigned MySQL hostname
+MYSQL_HOST=localhost
+MYSQL_PORT=3306
+# cPanel prefixes DB names and usernames with your cPanel account name (e.g. cpaneluser_skkeycode)
+MYSQL_DATABASE=cpaneluser_sk_keycode_prod
+MYSQL_USER=cpaneluser_sk_admin
+MYSQL_PASSWORD=REPLACE_WITH_STRONG_MYSQL_USER_PASSWORD
+# Optional: set only if GoDaddy cPanel MySQL restricts TCP and requires UNIX socket (e.g. /var/lib/mysql/mysql.sock)
+MYSQL_SOCKET=
+# Shared local cPanel MySQL uses false; set true + CA path only if using remote TLS MySQL
+MYSQL_SSL=false
+MYSQL_SSL_REJECT_UNAUTHORIZED=true
+MYSQL_SSL_CA_PATH=
+
+# --- External Services (Server-Side Only) ---
+GROQ_API_KEY=REPLACE_WITH_GROQ_API_KEY
+GROQ_MODEL=openai/gpt-oss-20b
+
+BREVO_API_KEY=REPLACE_WITH_BREVO_V3_API_KEY
+BREVO_SENDER_EMAIL=skclassess1@gmail.com
+BREVO_SENDER_NAME=SK Classes
+OWNER_EMAIL=skclassess1@gmail.com
+
+GOOGLE_CLIENT_ID=REPLACE_WITH_GOOGLE_OAUTH_CLIENT_ID
+GOOGLE_CLIENT_SECRET=REPLACE_WITH_GOOGLE_OAUTH_CLIENT_SECRET
+GOOGLE_REDIRECT_URI=https://skclasses.in/api/auth/google/callback
+
+# Optional external code execution runner (leave blank inside GoDaddy cPanel Passenger)
+SANDBOX_RUNNER_URL=
+SANDBOX_RUNNER_SECRET=
