@@ -12,7 +12,20 @@
     return '';
   }
 
+  function setLoginError(msg) {
+    var box = document.getElementById('login-error-banner');
+    if (!box) return;
+    if (msg) {
+      box.textContent = String(msg);
+      box.classList.remove('sk-hidden');
+    } else {
+      box.textContent = '';
+      box.classList.add('sk-hidden');
+    }
+  }
+
   function applyModeUI() {
+    setLoginError('');
     document.querySelectorAll('[data-login-mode]').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-login-mode') === mode);
     });
@@ -63,11 +76,14 @@
     if (oauthErr) {
       var map = {
         google_cancelled: 'Google sign-in was cancelled.',
+        google_invalid_state: 'Google OAuth security verification failed or expired. Please try signing in again.',
         google_not_configured: 'Google OAuth credentials are not configured on the server.',
         google_token_exchange_failed: 'Google token verification failed. Please retry.',
         google_auth_failed: 'Google sign-in failed. Please sign in with email & password.',
       };
-      global.SKToast.error(map[oauthErr] || 'Authentication could not be completed.');
+      var oauthMsg = map[oauthErr] || 'Authentication could not be completed.';
+      setLoginError(oauthMsg);
+      global.SKToast.error(oauthMsg);
     }
 
     var idInput = document.getElementById('login-identifier');
@@ -102,10 +118,12 @@
     form.addEventListener('submit', async function (ev) {
       ev.preventDefault();
       if (loading) return;
+      setLoginError('');
 
       var identifier = (idInput.value || '').trim();
       var password = pwInput.value || '';
       if (!identifier || !password) {
+        setLoginError('Please enter your credentials.');
         global.SKToast.error('Please enter your credentials.');
         return;
       }
@@ -135,7 +153,7 @@
 
         if (mode === 'student' && user.role === 'ADMIN') {
           await global.SKApi.apiFetch('/api/auth/logout', { method: 'POST' }).catch(function () {});
-          throw new Error('Administrator accounts must sign in using the Admin Login tab.');
+          throw new Error('Please use the Admin Login option to sign in as administrator.');
         }
 
         try {
@@ -152,7 +170,9 @@
         var dest = redirectTo || (user.role === 'ADMIN' ? '/admin' : '/portfolio/' + encodeURIComponent(user.studentId));
         global.location.assign(dest);
       } catch (err) {
-        global.SKToast.error(err && err.message ? err.message : 'Login failed.');
+        var errMsg = err && err.message ? err.message : 'Login failed.';
+        setLoginError(errMsg);
+        global.SKToast.error(errMsg);
       } finally {
         loading = false;
         submitBtn.disabled = false;

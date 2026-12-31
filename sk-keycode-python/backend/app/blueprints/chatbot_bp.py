@@ -12,16 +12,25 @@ from ..db import get_connection_status
 from ..repositories import chat_repo
 from ..repositories.chat_repo import ChatSessionForbiddenError
 from ..utils.auth_middleware import optional_auth
+from ..utils.rate_limit import SlidingWindowLimiter
 
 logger = logging.getLogger(__name__)
 
 chatbot_bp = Blueprint("chatbot", __name__)
 
+_chatbot_limiter = SlidingWindowLimiter(
+    key_prefix="chatbot",
+    window_seconds=5 * 60,
+    max_per_ip=40,
+    max_per_target=25,
+    target_fn=lambda: str((request.get_json(silent=True) or {}).get("sessionId") or "anon")[:80],
+    message="AI Tutor rate limit exceeded. Please wait a couple of minutes before sending more messages.",
+)
+
 _FALLBACK_MODELS = [
     "openai/gpt-oss-20b",
     "qwen/qwen3.8-27b",
     "openai/gpt-oss-120b",
-    "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
 ]
 _RESOLVED_MODEL_CACHE: Dict[str, Any] = {"model": None}
@@ -68,45 +77,6 @@ Your capabilities and guidelines:
 5. Be encouraging, accurate, bilingual-friendly (English + simple Hinglish if user uses Hinglish), and use clean Markdown formatting."""
 
 
-def _build_fallback_reply(user_message: str, page_context: str) -> str:
-    q = user_message.lower()
-    if any(k in q for k in ("admission", "apply", "join", "fees", "batch")):
-        return (
-            "### SK Classes — New Admission Guide 🎓\n\n"
-            "You can apply online right now on the **[New Admission](/admission)** page!\n\n"
-            "- **Courses:** C Programming, C++, Java, Python, Web Dev, DSA, Full Stack\n"
-            "- **Batches:** Morning, Afternoon, Evening, and Weekend\n"
-            "- **Instant Receipt:** After submitting the 3-step form, you get a unique **Application ID** (`APP#####`) and can download your official **Black & White Admission Acknowledgment PDF**.\n\n"
-            "For fee structure or counselling, click the green **WhatsApp Enquiry** button at the bottom-left!"
-        )
-    if any(k in q for k in ("binary search", "dsa", "complexity", "sort")):
-        return (
-            "### DSA & Algorithm Tip ⚡\n\n"
-            "Here is a clean **Binary Search** template in `O(log n)` time and `O(1)` space:\n\n"
-            "```javascript\n"
-            "function binarySearch(nums, target) {\n"
-            "  let left = 0, right = nums.length - 1;\n"
-            "  while (left <= right) {\n"
-            "    const mid = Math.floor((left + right) / 2);\n"
-            "    if (nums[mid] === target) return mid;\n"
-            "    if (nums[mid] < target) left = mid + 1;\n"
-            "    else right = mid - 1;\n"
-            "  }\n"
-            "  return -1;\n"
-            "}\n"
-            "```\n\n"
-            "Try running this in **CodeLab** (`/editor`) or explore **Learn -> DSA**!"
-        )
-    return (
-        f"### SK AI Mentor (Page: `{page_context}`) 🚀\n\n"
-        "Namaste! I'm your **SK KeyCode** study & admission assistant.\n\n"
-        "Here is how I can help you right now:\n"
-        "- **Coding Doubts:** Ask me about C, C++, Java, Python, JS, DSA, or SQL.\n"
-        "- **Debugging:** Paste your code or error and I'll explain the fix.\n"
-        "- **Admissions:** Visit [/admission](/admission) to submit your application and download your **SK Classes Acknowledgment PDF**."
-    )
-
-
 def _get_groq_api_key() -> Optional[str]:
     key = (current_app.config["SETTINGS"].groq_api_key or "").strip()
     if not key or key == "your_groq_api_key_here":
@@ -139,13 +109,27 @@ def _resolve_working_model(api_key: str) -> str:
                     return cand
             for m in data:
                 mid = m.get("id") if isinstance(m, dict) else ""
-                if mid and not any(x in mid for x in ("whisper", "guard", "orpheus")):
+                if mid and not any(x in mid for x in ("whisper", "guard", "orpheus", "safeguard")):
                     _RESOLVED_MODEL_CACHE["model"] = mid
                     return mid
     except requests.RequestException as exc:
         logger.warning("Could not list Groq models: %s", exc)
 
-    return configured or "llama-3.3-70b-versatile"
+    return configured or "openai/gpt-oss-20b"
+
+
+def _build_groq_payload(model_name: str, messages_payload: List[Dict[str, str]], stream: bool = False) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "model": model_name,
+        "temperature": 0.6,
+        "max_tokens": 2048,
+        "messages": messages_payload,
+    }
+    if model_name.startswith("openai/gpt-oss"):
+        payload["reasoning_effort"] = "low"
+    if stream:
+        payload["stream"] = True
+    return payload
 
 
 @chatbot_bp.get("/api/chatbot/health")
@@ -180,6 +164,7 @@ def delete_history(session_id: str):
 
 
 @chatbot_bp.post("/api/chatbot/message")
+@_chatbot_limiter.decorator()
 @optional_auth
 def chatbot_message():
     body = request.get_json(silent=True) or {}
@@ -197,58 +182,62 @@ def chatbot_message():
         return jsonify({"error": "Forbidden: Chat session belongs to another student."}), 403
 
     api_key = _get_groq_api_key()
+    if not api_key:
+        return jsonify(
+            {"error": "AI Tutor is unavailable because Groq API credentials are not configured on the server."}
+        ), 503
+
     reply = ""
-    if api_key:
-        try:
+    model_name = _resolve_working_model(api_key)
+    messages_payload = [
+        {"role": "system", "content": _build_system_prompt(page_context)},
+        *[{"role": m["role"], "content": m["content"]} for m in history[-10:]],
+        {"role": "user", "content": user_text},
+    ]
+
+    try:
+        resp = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json=_build_groq_payload(model_name, messages_payload, stream=False),
+            timeout=30,
+        )
+        if resp.status_code == 404:
+            _RESOLVED_MODEL_CACHE["model"] = None
             model_name = _resolve_working_model(api_key)
-            messages_payload = [
-                {"role": "system", "content": _build_system_prompt(page_context)},
-                *[{"role": m["role"], "content": m["content"]} for m in history[-10:]],
-                {"role": "user", "content": user_text},
-            ]
             resp = requests.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": model_name,
-                    "temperature": 0.6,
-                    "max_tokens": 1024,
-                    "messages": messages_payload,
-                },
+                json=_build_groq_payload(model_name, messages_payload, stream=False),
                 timeout=30,
             )
-            if resp.status_code == 404:
-                _RESOLVED_MODEL_CACHE["model"] = None
-                model_name = _resolve_working_model(api_key)
-                resp = requests.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": model_name,
-                        "temperature": 0.6,
-                        "max_tokens": 1024,
-                        "messages": messages_payload,
-                    },
-                    timeout=30,
-                )
-            if resp.ok:
-                data = resp.json()
-                reply = (
-                    (data.get("choices") or [{}])[0]
-                    .get("message", {})
-                    .get("content", "")
-                ) or ""
-        except requests.RequestException as exc:
-            logger.error("Chatbot Groq request error: %s", exc)
+    except requests.Timeout:
+        return jsonify({"error": "AI Tutor timed out waiting for Groq response. Please try again."}), 504
+    except requests.RequestException as exc:
+        logger.error("Chatbot Groq request error: %s", exc)
+        return jsonify({"error": "Unable to reach Groq AI service. Please try again shortly."}), 502
+
+    if resp.status_code == 429:
+        return jsonify({"error": "AI service rate limit reached. Please wait a few seconds and retry."}), 429
+    if not resp.ok:
+        logger.error("Chatbot Groq non-OK HTTP %s for model %s", resp.status_code, model_name)
+        return jsonify({"error": f"AI Tutor upstream error (HTTP {resp.status_code}). Please try again."}), 502
+
+    try:
+        data = resp.json()
+        reply = ((data.get("choices") or [{}])[0].get("message", {}).get("content", "")) or ""
+    except ValueError:
+        reply = ""
 
     if not reply.strip():
-        reply = _build_fallback_reply(user_text, page_context)
+        logger.error("Chatbot Groq returned empty content for model %s", model_name)
+        return jsonify({"error": "AI Tutor received an empty response from Groq. Please retry."}), 502
 
     try:
         chat_repo.append_messages_with_ownership(
@@ -265,13 +254,14 @@ def chatbot_message():
     except Exception as exc:
         logger.error("Chatbot save history error: %s", exc)
 
-    return jsonify({"reply": reply, "sessionId": session_id})
+    return jsonify({"reply": reply, "sessionId": session_id, "model": model_name})
 
 
 @chatbot_bp.post("/api/chatbot/stream")
+@_chatbot_limiter.decorator()
 @optional_auth
 def chatbot_stream():
-    """Preserved SSE stream endpoint alongside reliable /api/chatbot/message JSON default."""
+    """Real Groq SSE streaming endpoint without fake fallbacks."""
     body = request.get_json(silent=True) or {}
     session_id = (str(body.get("sessionId") or "default").strip()[:120]) or "default"
     user_text = str(body.get("message") or "").strip()
@@ -287,66 +277,64 @@ def chatbot_stream():
         return jsonify({"error": "Forbidden: Chat session belongs to another student."}), 403
 
     api_key = _get_groq_api_key()
+    if not api_key:
+        return jsonify(
+            {"error": "AI Tutor is unavailable because Groq API credentials are not configured on the server."}
+        ), 503
+
     recent_history = [{"role": m["role"], "content": m["content"]} for m in history[-10:]]
 
     def generate():
         full_reply = ""
+        had_error = False
         try:
-            if api_key:
-                model_name = _resolve_working_model(api_key)
-                messages_payload = [
-                    {"role": "system", "content": _build_system_prompt(page_context)},
-                    *recent_history,
-                    {"role": "user", "content": user_text},
-                ]
-                with requests.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": model_name,
-                        "temperature": 0.6,
-                        "max_tokens": 2048,
-                        "stream": True,
-                        "messages": messages_payload,
-                    },
-                    stream=True,
-                    timeout=60,
-                ) as resp:
-                    if not resp.ok:
-                        raise RuntimeError(f"Groq HTTP {resp.status_code}")
-                    for line in resp.iter_lines(decode_unicode=True):
-                        if not line or not line.startswith("data:"):
-                            continue
-                        payload_str = line[5:].strip()
-                        if payload_str == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(payload_str)
-                            delta = (
-                                (chunk.get("choices") or [{}])[0]
-                                .get("delta", {})
-                                .get("content", "")
-                            )
-                        except ValueError:
-                            delta = ""
-                        if delta:
-                            full_reply += delta
-                            yield f"data: {json.dumps({'token': delta})}\n\n"
+            model_name = _resolve_working_model(api_key)
+            messages_payload = [
+                {"role": "system", "content": _build_system_prompt(page_context)},
+                *recent_history,
+                {"role": "user", "content": user_text},
+            ]
+            with requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=_build_groq_payload(model_name, messages_payload, stream=True),
+                stream=True,
+                timeout=45,
+            ) as resp:
+                if resp.status_code == 404:
+                    _RESOLVED_MODEL_CACHE["model"] = None
+                    raise RuntimeError("Configured Groq model was unavailable (HTTP 404)")
+                if resp.status_code == 429:
+                    raise RuntimeError("Groq rate limit reached (HTTP 429)")
+                if not resp.ok:
+                    raise RuntimeError(f"Groq HTTP {resp.status_code}")
 
-                if not full_reply.strip():
-                    full_reply = _build_fallback_reply(user_text, page_context)
-                    yield f"data: {json.dumps({'token': full_reply})}\n\n"
+                for line in resp.iter_lines(decode_unicode=True):
+                    if not line or not line.startswith("data:"):
+                        continue
+                    payload_str = line[5:].strip()
+                    if payload_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload_str)
+                        delta = (
+                            (chunk.get("choices") or [{}])[0]
+                            .get("delta", {})
+                            .get("content", "")
+                        )
+                    except ValueError:
+                        delta = ""
+                    if delta:
+                        full_reply += delta
+                        yield f"data: {json.dumps({'token': delta})}\n\n"
+
+            if not full_reply.strip():
+                had_error = True
+                yield f"data: {json.dumps({'error': 'Groq returned an empty response. Please try again.'})}\n\n"
             else:
-                full_reply = _build_fallback_reply(user_text, page_context)
-                for piece in re.split(r"(\s+)", full_reply):
-                    if piece:
-                        yield f"data: {json.dumps({'token': piece})}\n\n"
-                        time.sleep(0.012)
-
-            if full_reply.strip():
                 chat_repo.append_messages_with_ownership(
                     session_id=session_id,
                     req_user=req_user,
@@ -356,12 +344,14 @@ def chatbot_stream():
                     ],
                     assert_ownership=_assert_session_ownership,
                 )
+        except requests.Timeout:
+            had_error = True
+            yield f"data: {json.dumps({'error': 'AI Tutor timed out waiting for Groq response.'})}\n\n"
         except Exception as exc:
+            had_error = True
             logger.error("Chatbot stream error: %s", exc)
-            if not full_reply.strip():
-                fallback = _build_fallback_reply(user_text, page_context)
-                yield f"data: {json.dumps({'token': fallback})}\n\n"
-        yield f"data: {json.dumps({'done': True})}\n\n"
+            yield f"data: {json.dumps({'error': str(exc) or 'AI Tutor streaming failed.'})}\n\n"
+        yield f"data: {json.dumps({'done': True, 'error': had_error})}\n\n"
 
     headers = {
         "Content-Type": "text/event-stream",

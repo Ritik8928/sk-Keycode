@@ -109,14 +109,21 @@ def submit_contact():
         ),
     )
 
-    return jsonify(
-        {
-            "success": True,
-            "message": "Thank you for contacting SK Classes! Our team will respond within 24 hours.",
-            "ticketId": saved["id"],
-            "ownerNotified": bool(notify_res.get("sent")),
-        }
-    ), 201
+    contact_sent = bool(notify_res.get("sent"))
+    contact_payload = {
+        "success": True,
+        "message": (
+            "Thank you for contacting SK Classes! Our team has been notified by email and will respond within 24 hours."
+            if contact_sent
+            else "Your contact message has been saved, but email notification via Brevo could not be delivered right now."
+        ),
+        "ticketId": saved["id"],
+        "ownerNotified": contact_sent,
+        "emailSent": contact_sent,
+    }
+    if not contact_sent and notify_res.get("reason"):
+        contact_payload["emailNotice"] = notify_res["reason"]
+    return jsonify(contact_payload), 201
 
 
 @contact_bp.post("/api/enquiry")
@@ -209,14 +216,21 @@ def submit_enquiry():
         ),
     )
 
-    return jsonify(
-        {
-            "success": True,
-            "message": "Thank you for your enquiry! Our team will respond soon.",
-            "enquiry": enquiry,
-            "ownerNotified": bool(notify_res.get("sent")),
-        }
-    ), 201
+    enq_sent = bool(notify_res.get("sent"))
+    enq_payload = {
+        "success": True,
+        "message": (
+            "Thank you for your enquiry! Our team has been notified by email and will respond soon."
+            if enq_sent
+            else "Your enquiry has been saved, but email notification via Brevo could not be delivered right now."
+        ),
+        "enquiry": enquiry,
+        "ownerNotified": enq_sent,
+        "emailSent": enq_sent,
+    }
+    if not enq_sent and notify_res.get("reason"):
+        enq_payload["emailNotice"] = notify_res["reason"]
+    return jsonify(enq_payload), 201
 
 
 @contact_bp.get("/api/enquiry/admin/list")

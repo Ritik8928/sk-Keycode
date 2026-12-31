@@ -208,7 +208,7 @@
                   (canEditLists ? '<button type="button" data-rm-cert="' + i + '" class="pf-mini-btn danger">Remove</button>' : '') + '</div>';
               }).join('') +
               (canEditLists
-                ? '<form id="pf-add-cert-form" style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;margin-top:10px"><input name="title" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="Other cert title" /><input name="issuer" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="Issuer" /><input name="date" class="sk-input" style="padding:6px 9px;font-size:0.8rem;width:96px" placeholder="2026" /><button type="submit" class="pf-mini-btn primary">Add</button></form>'
+                ? '<form id="pf-add-cert-form" class="pf-inline-form-cert"><input name="title" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="Other cert title" /><input name="issuer" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="Issuer" /><input name="date" class="sk-input" style="padding:6px 9px;font-size:0.8rem" placeholder="2026" /><button type="submit" class="pf-mini-btn primary">Add</button></form>'
                 : '') +
             '</div>' +
           '</section>' +
@@ -222,7 +222,7 @@
                 }).join('')
               : '<div style="font-size:0.82rem;color:var(--text-secondary)">No custom education entries added yet.</div>') +
             (canEditLists
-              ? '<form id="pf-add-edu-form" style="display:grid;grid-template-columns:1fr 1fr 80px auto;gap:6px;margin-top:10px"><input name="degree" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="Degree / Class" /><input name="institution" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="School / College" /><input name="year" class="sk-input" style="padding:6px 9px;font-size:0.8rem" placeholder="2026" /><button type="submit" class="pf-mini-btn primary">Add</button></form>'
+              ? '<form id="pf-add-edu-form" class="pf-inline-form-edu"><input name="degree" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="Degree / Class" /><input name="institution" class="sk-input" style="padding:6px 9px;font-size:0.8rem" required placeholder="School / College" /><input name="year" class="sk-input" style="padding:6px 9px;font-size:0.8rem" placeholder="2026" /><button type="submit" class="pf-mini-btn primary">Add</button></form>'
               : '') +
           '</section>' +
         '</div>' +
@@ -286,7 +286,8 @@
     var dlBtn = document.getElementById('pf-dl-cert-btn');
     if (dlBtn) {
       dlBtn.onclick = async function () {
-        var cert = findUnlockedSkCert();
+        var cert = findUnlockedSkCert() || (progress && progress.challengeCertificate);
+        if (!cert) return global.SKToast.error('Certificate details unavailable.');
         dlBtn.disabled = true;
         dlBtn.textContent = 'Generating Certificate PDF...';
         try {
@@ -441,7 +442,12 @@
   function openModal(nextModal) {
     modalState = nextModal;
     var root = document.getElementById('pf-modal-root');
-    if (!modalState) { root.innerHTML = ''; return; }
+    if (!modalState) {
+      root.innerHTML = '';
+      document.documentElement.classList.remove('sk-modal-open');
+      return;
+    }
+    document.documentElement.classList.add('sk-modal-open');
 
     var body = '';
     if (modalState.type === 'project') {

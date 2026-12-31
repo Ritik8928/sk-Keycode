@@ -152,3 +152,23 @@ def has_accepted_submission_for_problem(
         conn=conn,
     )
     return row is not None
+
+
+def find_latest_submissions_by_user_grouped(
+    user_id: Optional[str], conn: Optional[Connection] = None
+) -> Dict[str, Dict[str, Any]]:
+    """Return latest submission per assignment_id for the authenticated user."""
+    uid = to_id_str(user_id)
+    if not uid:
+        return {}
+    rows = query_all(
+        "SELECT * FROM submissions WHERE user_id = %s ORDER BY created_at DESC",
+        (uid,),
+        conn=conn,
+    )
+    latest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        mapped = map_submission_row(row)
+        if mapped and mapped["assignmentId"] not in latest:
+            latest[mapped["assignmentId"]] = mapped
+    return latest

@@ -2,8 +2,10 @@
 
 import json
 import re
-from typing import Any, Dict, List
-from flask import Blueprint, g, jsonify, request
+import secrets
+from datetime import timedelta
+from typing import Any, Dict, List, Optional, Tuple
+from flask import Blueprint, current_app, g, jsonify, request
 
 from ..db import is_duplicate_entry_error, transaction
 from ..repositories import (
@@ -15,11 +17,21 @@ from ..repositories import (
     submission_repo,
     user_repo,
 )
-from ..utils.auth_middleware import authenticate_token, is_owner_or_admin, require_admin, hash_password
-from ..utils.ids import is_valid_record_id, to_dt_or_none, utc_now_naive
+from ..utils.auth_middleware import (
+    authenticate_token,
+    hash_password,
+    hash_reset_token,
+    is_owner_or_admin,
+    require_admin,
+)
+from ..utils.brevo_mailer import escape_html, mask_email, send_brevo_email
+from ..utils.ids import is_valid_record_id, to_dt_or_none, to_iso_date_only, utc_now_naive
+from ..utils.rate_limit import SlidingWindowLimiter
 from ..utils.notification_helpers import (
     build_notification_filter_for_user,
     create_announcement_notification,
+    normalize_announcement_audience,
+    normalize_announcement_type,
     serialize_notification,
 )
 from ..utils.student_helpers import (
@@ -258,7 +270,10 @@ def student_directory():
 @portal_bp.get("/api/portfolio/<student_id>")
 @authenticate_token
 def get_student_portfolio(student_id: str):
-    user = user_repo.find_by_any_student_id(student_id)
+    key = student_id.strip()
+    user = user_repo.find_by_id(key) if is_valid_record_id(key) else None
+    if not user:
+        user = user_repo.find_by_any_student_id(key)
     if not user:
         return jsonify({"error": "Student portfolio not found"}), 404
 
@@ -282,7 +297,7 @@ def list_notifications():
     scope = build_notification_filter_for_user(g.current_user)
     docs = notification_repo.find_visible_notifications_for_user(scope, limit=50)
     notifications = [serialize_notification(doc) for doc in docs]
-    unread_count = sum(1 for n in notifications if not n["isRead"])
+    unread_count = notification_repo.count_unread_for_user(scope)
     return jsonify({"notifications": notifications, "unreadCount": unread_count})
 
 
@@ -382,66 +397,149 @@ def admin_dashboard():
     )
 
 
+def _serialize_admin_announcement(doc: Dict[str, Any]) -> Dict[str, Any]:
+    raw_aud = str(doc.get("audience") or "LOCAL_STUDENTS").upper()
+    norm_aud = "GLOBAL" if raw_aud == "GLOBAL" else "LOCAL_STUDENTS"
+    return {
+        "id": doc["id"],
+        "title": doc["title"],
+        "message": doc["message"],
+        "type": doc.get("type") or "ANNOUNCEMENT",
+        "audience": norm_aud,
+        "priority": doc.get("priority") or "NORMAL",
+        "isActive": bool(doc.get("isActive", True)),
+        "readCount": int(doc.get("readCount") or 0),
+        "createdAt": doc["createdAt"],
+        "updatedAt": doc.get("updatedAt") or doc["createdAt"],
+    }
+
+
 @portal_bp.route("/api/auth/admin/announcements", methods=["GET", "POST"])
 @authenticate_token
 @require_admin
 def handle_admin_announcements():
     if request.method == "GET":
         docs = notification_repo.list_announcements(limit=100)
-        return jsonify(
-            {
-                "announcements": [
-                    {
-                        "id": d["id"],
-                        "title": d["title"],
-                        "message": d["message"],
-                        "priority": d.get("priority") or "NORMAL",
-                        "readCount": int(d.get("readCount") or 0),
-                        "createdAt": d["createdAt"],
-                    }
-                    for d in docs
-                ]
-            }
-        )
+        return jsonify({"announcements": [_serialize_admin_announcement(d) for d in docs]})
 
     body = request.get_json(silent=True) or {}
     title = str(body.get("title") or "").strip()
     message = str(body.get("message") or "").strip()
     priority = str(body.get("priority") or "NORMAL").strip().upper()
-    if len(title) < 3:
-        return jsonify({"error": "Announcement title must be at least 3 characters"}), 400
+    audience = normalize_announcement_audience(body.get("audience") or "GLOBAL")
+    notif_type = normalize_announcement_type(body.get("type") or "ANNOUNCEMENT")
+    is_active = True if body.get("isActive") is None else bool(body.get("isActive"))
+
+    if len(title) < 3 or len(title) > 255:
+        return jsonify({"error": "Announcement title must be between 3 and 255 characters"}), 400
     if len(message) < 5:
         return jsonify({"error": "Announcement message must be at least 5 characters"}), 400
+    if not audience:
+        return jsonify({"error": "Please select a valid audience: Global or Local (SK Classes Students Only)"}), 400
+    if not notif_type:
+        return jsonify({"error": "Notification type must be ANNOUNCEMENT or WEBSITE_RECOMMENDATION"}), 400
 
     valid_priority = priority if priority in ("NORMAL", "IMPORTANT", "URGENT") else "NORMAL"
+    if is_active and notification_repo.find_duplicate_active_announcement(notif_type, audience, title, message):
+        return jsonify(
+            {"error": "An identical active notification already exists for this audience."}
+        ), 409
+
     with transaction() as conn:
         created = create_announcement_notification(
             title=title,
             message=message,
             priority=valid_priority,
+            audience=audience,
+            notif_type=notif_type,
+            is_active=is_active,
             admin_user_id=g.current_user["userId"],
             conn=conn,
         )
         activity_repo.create_activity(
             activity_type="ANNOUNCEMENT_PUBLISHED",
-            description=f"Admin published announcement: {created['title']}",
+            description=f"Admin published {notif_type} ({audience}): {created['title']}",
             related_record_id=created["id"],
             actor_user_id=g.current_user["userId"],
             actor_role=g.current_user["role"],
             conn=conn,
         )
-    return jsonify(
-        {
-            "announcement": {
-                "id": created["id"],
-                "title": created["title"],
-                "message": created["message"],
-                "priority": created["priority"],
-                "readCount": 0,
-                "createdAt": created["createdAt"],
-            }
-        }
-    ), 201
+    return jsonify({"announcement": _serialize_admin_announcement(created)}), 201
+
+
+@portal_bp.patch("/api/auth/admin/announcements/<ann_id>")
+@authenticate_token
+@require_admin
+def update_admin_announcement(ann_id: str):
+    if not is_valid_record_id(ann_id):
+        return jsonify({"error": "Invalid announcement ID"}), 400
+    existing = notification_repo.find_announcement_by_id(ann_id)
+    if not existing:
+        return jsonify({"error": "Announcement not found"}), 404
+
+    body = request.get_json(silent=True) or {}
+    updates: Dict[str, Any] = {}
+    if "title" in body:
+        t = str(body.get("title") or "").strip()
+        if len(t) < 3 or len(t) > 255:
+            return jsonify({"error": "Announcement title must be between 3 and 255 characters"}), 400
+        updates["title"] = t
+    if "message" in body:
+        m = str(body.get("message") or "").strip()
+        if len(m) < 5:
+            return jsonify({"error": "Announcement message must be at least 5 characters"}), 400
+        updates["message"] = m
+    if "audience" in body:
+        aud = normalize_announcement_audience(body.get("audience"))
+        if not aud:
+            return jsonify({"error": "Invalid audience scope"}), 400
+        updates["audience"] = aud
+    if "type" in body:
+        nt = normalize_announcement_type(body.get("type"))
+        if not nt:
+            return jsonify({"error": "Invalid notification type"}), 400
+        updates["type"] = nt
+    if "priority" in body:
+        pri = str(body.get("priority") or "").strip().upper()
+        if pri in ("NORMAL", "IMPORTANT", "URGENT"):
+            updates["priority"] = pri
+    if "isActive" in body:
+        updates["isActive"] = bool(body.get("isActive"))
+
+    next_title = updates.get("title", existing["title"])
+    next_msg = updates.get("message", existing["message"])
+    next_aud = updates.get("audience", existing.get("audience") or "LOCAL_STUDENTS")
+    next_type = updates.get("type", existing.get("type") or "ANNOUNCEMENT")
+    next_pri = updates.get("priority", existing.get("priority") or "NORMAL")
+    next_active = updates.get("isActive", existing.get("isActive", True))
+
+    if next_active and notification_repo.find_duplicate_active_announcement(
+        next_type, next_aud, next_title, next_msg, exclude_id=ann_id
+    ):
+        return jsonify({"error": "Another active notification with identical content already exists for this audience."}), 409
+
+    updates["metadata"] = {
+        **(existing.get("metadata") or {}),
+        "category": (
+            "Website Recommendation"
+            if next_type == "WEBSITE_RECOMMENDATION"
+            else ("Important Update" if next_pri in ("URGENT", "IMPORTANT") else "Announcement")
+        ),
+        "audienceScope": next_aud,
+        "kind": next_type,
+    }
+
+    with transaction() as conn:
+        updated = notification_repo.update_announcement_by_id(ann_id, updates, conn=conn)
+        activity_repo.create_activity(
+            activity_type="ADMIN_ACTION",
+            description=f"Admin updated announcement {next_title} (active={next_active}, audience={next_aud}, type={next_type})",
+            related_record_id=ann_id,
+            actor_user_id=g.current_user["userId"],
+            actor_role=g.current_user["role"],
+            conn=conn,
+        )
+    return jsonify({"announcement": _serialize_admin_announcement(updated or existing)})
 
 
 @portal_bp.delete("/api/auth/admin/announcements/<ann_id>")
@@ -450,7 +548,9 @@ def handle_admin_announcements():
 def delete_admin_announcement(ann_id: str):
     if not is_valid_record_id(ann_id):
         return jsonify({"error": "Invalid announcement ID"}), 400
-    notification_repo.delete_announcement_by_id(ann_id)
+    deleted = notification_repo.delete_announcement_by_id(ann_id)
+    if not deleted:
+        return jsonify({"error": "Announcement not found"}), 404
     return jsonify({"deleted": True})
 
 
@@ -467,9 +567,16 @@ def admin_activities():
 
 
 def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
-    norm_phone = normalize_phone(d.get("phone"))
+    raw_phone = str(d.get("phone") or "").strip()
+    norm_phone = normalize_phone(raw_phone)
+    if raw_phone and (not norm_phone or not (10 <= len(norm_phone) <= 15)):
+        return jsonify({"error": "Please enter a valid 10-digit mobile number"}), 400
+    if norm_phone and user_repo.exists_phone(norm_phone, exclude_user_id=existing["id"]):
+        return jsonify({"error": "Another student account already uses this mobile number"}), 409
+
     chosen_course = d.get("course") or "Full Stack"
     batch_timing = d.get("batchTiming") or "Evening"
+    app_id_clean = str(d.get("applicationId") or "").strip().upper() or None
     first_name, middle_name, last_name = split_name_parts(d["name"], d)
 
     for attempt in range(5):
@@ -494,6 +601,7 @@ def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
                     updated_user,
                     {
                         "officialStudentId": official_id,
+                        "applicationId": app_id_clean,
                         "course": chosen_course,
                         "batchTiming": batch_timing,
                         "city": d.get("city") or None,
@@ -507,6 +615,8 @@ def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
                     "course": chosen_course,
                     "batchTiming": batch_timing,
                 }
+                if app_id_clean:
+                    prof_upd["applicationId"] = app_id_clean
                 port_upd: Dict[str, Any] = {
                     "studentId": official_id,
                     "studentName": updated_user["name"],
@@ -597,9 +707,16 @@ def handle_admin_students():
             ), 409
         return _promote_existing_registration(existing, d)
 
-    norm_phone = normalize_phone(d.get("phone"))
+    raw_phone = str(d.get("phone") or "").strip()
+    norm_phone = normalize_phone(raw_phone)
+    if raw_phone and (not norm_phone or not (10 <= len(norm_phone) <= 15)):
+        return jsonify({"error": "Please enter a valid 10-digit mobile number"}), 400
+    if norm_phone and user_repo.exists_phone(norm_phone):
+        return jsonify({"error": "An account with this mobile number already exists"}), 409
+
     chosen_course = d.get("course") or "Full Stack"
     batch_timing = d.get("batchTiming") or "Evening"
+    app_id_clean = str(d.get("applicationId") or "").strip().upper() or None
     first_name, middle_name, last_name = split_name_parts(d["name"], d)
     pw_hash = hash_password(d["password"])
 
@@ -634,7 +751,7 @@ def handle_admin_students():
                         "firstName": first_name,
                         "middleName": middle_name,
                         "lastName": last_name,
-                        "applicationId": d.get("applicationId"),
+                        "applicationId": app_id_clean,
                         "fatherName": d.get("fatherName"),
                         "motherName": d.get("motherName"),
                         "dob": d.get("dob"),
@@ -691,6 +808,48 @@ def admin_get_student(student_key: str):
     )
 
 
+_role_otp_request_limiter = SlidingWindowLimiter(
+    key_prefix="role_otp_req",
+    window_seconds=15 * 60,
+    max_per_ip=20,
+    max_per_target=6,
+    target_fn=lambda: str((request.view_args or {}).get("user_id") or "anon"),
+    message="Too many role verification OTP requests. Please wait 15 minutes before trying again.",
+)
+
+_role_otp_verify_limiter = SlidingWindowLimiter(
+    key_prefix="role_otp_ver",
+    window_seconds=15 * 60,
+    max_per_ip=30,
+    max_per_target=10,
+    target_fn=lambda: str((request.view_args or {}).get("user_id") or "anon"),
+    message="Too many OTP verification attempts. Please wait 15 minutes and request a new OTP.",
+)
+
+
+def _is_protected_primary_admin(user_doc: Optional[Dict[str, Any]]) -> bool:
+    if not user_doc:
+        return False
+    settings = current_app.config["SETTINGS"]
+    fixed_id = (settings.admin_user_id or "AdminSK4679").strip()
+    verified_email = (settings.admin_email or "skclassess1@gmail.com").lower().strip()
+    return bool(
+        (user_doc.get("adminUserId") and str(user_doc["adminUserId"]).strip() == fixed_id)
+        or (user_doc.get("studentId") and str(user_doc["studentId"]).strip() == fixed_id)
+        or ((user_doc.get("email") or "").lower().strip() == verified_email and user_doc.get("role") == "ADMIN")
+    )
+
+
+def _parse_role_action(body: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    raw_action = str(body.get("action") or "").strip().upper()
+    next_role = str(body.get("nextRole") or body.get("role") or "").strip().upper()
+    if raw_action in ("GRANT_ADMIN", "ASSIGN_ADMIN", "PROMOTE") or next_role == "ADMIN":
+        return "GRANT_ADMIN", "ADMIN"
+    if raw_action in ("REVOKE_ADMIN", "REMOVE_ADMIN", "DEMOTE") or next_role == "STUDENT":
+        return "REVOKE_ADMIN", "STUDENT"
+    return None, None
+
+
 @portal_bp.patch("/api/auth/admin/students/<student_id>")
 @authenticate_token
 @require_admin
@@ -701,9 +860,18 @@ def admin_update_student(student_id: str):
     user_doc = user_repo.find_by_id(student_id)
     if not user_doc:
         return jsonify({"error": "Student not found"}), 404
-    if user_doc["role"] == "ADMIN" or user_doc.get("adminUserId"):
+    if "role" in b and str(b.get("role") or "").upper() != user_doc["role"]:
         return jsonify(
-            {"error": "Dedicated Admin User ID and account are locked against student edits."}
+            {
+                "error": (
+                    "Direct role updates via PATCH are disabled for security. "
+                    "Use Admin Confirmation + Email OTP verification instead."
+                )
+            }
+        ), 403
+    if user_doc["role"] == "ADMIN" or _is_protected_primary_admin(user_doc):
+        return jsonify(
+            {"error": "Administrator accounts are locked against student profile edits."}
         ), 403
 
     ensure_companion_docs(user_doc)
@@ -742,10 +910,6 @@ def admin_update_student(student_id: str):
             return jsonify({"error": "Please enter a valid date of birth"}), 400
     if b.get("status") in ("ACTIVE", "INACTIVE", "SUSPENDED"):
         user_updates["status"] = b["status"]
-    if b.get("role") in ("STUDENT", "ADMIN"):
-        user_updates["role"] = b["role"]
-        if b["role"] == "ADMIN" and not user_doc.get("adminUserId"):
-            user_updates["adminUserId"] = user_doc["studentId"]
 
     profile_updates: Dict[str, Any] = {}
     if b.get("name"):
@@ -799,7 +963,8 @@ def admin_update_student(student_id: str):
             )
 
         prof_changed = any(
-            json.dumps((existing_profile or {}).get(k), default=str) != json.dumps(v, default=str)
+            (to_iso_date_only((existing_profile or {}).get(k)) if k == "dob" else json.dumps((existing_profile or {}).get(k), default=str))
+            != (to_iso_date_only(v) if k == "dob" else json.dumps(v, default=str))
             for k, v in profile_updates.items()
         )
         contact_keys = {"phone", "whatsapp", "city", "state", "githubUrl", "linkedinUrl", "websiteUrl"}
@@ -850,6 +1015,239 @@ def admin_update_student(student_id: str):
     return jsonify({"student": load_full_user_by_id(user_doc["id"])})
 
 
+@portal_bp.post("/api/auth/admin/users/<user_id>/role/request-otp")
+@authenticate_token
+@require_admin
+@_role_otp_request_limiter.decorator()
+def admin_request_role_change_otp(user_id: str):
+    if not is_valid_record_id(user_id):
+        return jsonify({"error": "Invalid user ID"}), 400
+    b = request.get_json(silent=True) or {}
+    if not b.get("confirmed"):
+        return jsonify({"error": "Explicit confirmation warning acknowledgement is required."}), 400
+
+    action, target_role = _parse_role_action(b)
+    if not action or not target_role:
+        return jsonify({"error": "Valid role action (GRANT_ADMIN or REVOKE_ADMIN) is required."}), 400
+
+    target_user = user_repo.find_by_id(user_id)
+    if not target_user:
+        return jsonify({"error": "User account not found"}), 404
+    if _is_protected_primary_admin(target_user):
+        return jsonify({"error": "Primary Super Admin account is permanently protected and cannot be altered."}), 403
+    if action == "GRANT_ADMIN":
+        if target_user["role"] == "ADMIN":
+            return jsonify({"error": "User already holds administrator permissions."}), 409
+    else:
+        if target_user["id"] == g.current_user["userId"]:
+            return jsonify({"error": "You cannot revoke your own administrator permissions."}), 403
+        if target_user["role"] != "ADMIN":
+            return jsonify({"error": "User does not hold administrator permissions."}), 409
+        if user_repo.count_admins() <= 1:
+            return jsonify({"error": "Cannot revoke administrator access from the last remaining Admin account."}), 403
+
+    target_email = (target_user.get("email") or "").lower().strip()
+    if not _EMAIL_RE.match(target_email):
+        return jsonify({"error": "Target user does not have a valid registered email address."}), 400
+
+    otp_key = f"role_otp:{action}:{target_user['id']}"
+    existing_ver = session_repo.find_signup_verification_by_email(otp_key)
+    if existing_ver:
+        exp_dt = to_dt_or_none(existing_ver.get("expiresAt"))
+        upd_dt = to_dt_or_none(existing_ver.get("updatedAt"))
+        if (
+            exp_dt is not None
+            and exp_dt > utc_now_naive()
+            and int(existing_ver.get("attempts") or 0) == 0
+            and upd_dt is not None
+            and (utc_now_naive() - upd_dt).total_seconds() < 30
+        ):
+            return jsonify(
+                {"error": "An OTP was just sent to this user's email. Please wait 30 seconds before requesting another."}
+            ), 429
+
+    otp = str(secrets.randbelow(900000) + 100000)
+    otp_hash = hash_reset_token(otp)
+    expires_at = utc_now_naive() + timedelta(minutes=10)
+
+    is_grant = action == "GRANT_ADMIN"
+    action_title = "Administrator Access Grant Verification" if is_grant else "Administrator Access Removal Verification"
+    action_summary = (
+        "An administrator requested to GRANT full SK KeyCode Administrator permissions to your account "
+        "(access to student records, admissions, enquiries, notes, announcements, and role management)."
+        if is_grant
+        else "An administrator requested to REMOVE your SK KeyCode Administrator permissions and revert your account to STUDENT access."
+    )
+
+    email_res = send_brevo_email(
+        to_email=target_email,
+        to_name=target_user.get("name") or "SK Classes User",
+        subject=f"{otp} is your SK Classes {action_title} OTP",
+        html_content=f"""
+        <div style="font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#0f172a;margin:0 0 8px;">SK Classes — {escape_html(action_title)}</h2>
+          <p style="color:#475569;font-size:14px;">Hello <strong>{escape_html(target_user.get('name') or target_user['studentId'])}</strong> ({escape_html(target_user.get('officialStudentId') or target_user['studentId'])}),</p>
+          <p style="color:#475569;font-size:14px;">{escape_html(action_summary)}</p>
+          <div style="margin:20px 0;padding:16px;text-align:center;background:#0f172a;color:#ffffff;font-size:28px;font-weight:700;letter-spacing:8px;border-radius:10px;">
+            {otp}
+          </div>
+          <p style="color:#64748b;font-size:12px;">This single-use OTP expires in <strong>10 minutes</strong>.</p>
+          <p style="color:#dc2626;font-size:12px;">Do not share this code unless this role change is authorized.</p>
+        </div>
+        """,
+        text_content=(
+            f"SK Classes {action_title}: {action_summary} Single-use OTP: {otp}. Valid for 10 minutes."
+        ),
+    )
+
+    masked = mask_email(target_email)
+    if not email_res.get("sent"):
+        reason = email_res.get("reason") or "Brevo email delivery failed."
+        return jsonify(
+            {
+                "sent": False,
+                "emailSent": False,
+                "maskedEmail": masked,
+                "error": f"Failed to send verification OTP email via Brevo. Role change prevented: {reason}",
+                "emailNotice": reason,
+            }
+        ), 502
+
+    session_repo.upsert_signup_verification(otp_key, otp_hash, expires_at)
+    return jsonify(
+        {
+            "sent": True,
+            "emailSent": True,
+            "action": action,
+            "targetRole": target_role,
+            "maskedEmail": masked,
+            "expiresInMinutes": 10,
+            "message": f"Single-use verification OTP sent to {masked} (expires in 10 minutes).",
+        }
+    )
+
+
+@portal_bp.post("/api/auth/admin/users/<user_id>/role/verify-otp")
+@authenticate_token
+@require_admin
+@_role_otp_verify_limiter.decorator()
+def admin_verify_role_change_otp(user_id: str):
+    if not is_valid_record_id(user_id):
+        return jsonify({"error": "Invalid user ID"}), 400
+    b = request.get_json(silent=True) or {}
+    otp = str(b.get("otp") or "").strip()
+    action, target_role = _parse_role_action(b)
+    if not action or not target_role:
+        return jsonify({"error": "Valid role action (GRANT_ADMIN or REVOKE_ADMIN) is required."}), 400
+    if not re.match(r"^\d{6}$", otp):
+        return jsonify({"error": "Please enter the 6-digit verification OTP."}), 400
+
+    target_user = user_repo.find_by_id(user_id)
+    if not target_user:
+        return jsonify({"error": "User account not found"}), 404
+    if _is_protected_primary_admin(target_user):
+        return jsonify({"error": "Primary Super Admin account is permanently protected and cannot be altered."}), 403
+    if action == "REVOKE_ADMIN" and target_user["id"] == g.current_user["userId"]:
+        return jsonify({"error": "You cannot revoke your own administrator permissions."}), 403
+
+    otp_key = f"role_otp:{action}:{target_user['id']}"
+    err_payload: Optional[Tuple[Dict[str, Any], int]] = None
+    updated_user: Optional[Dict[str, Any]] = None
+    revoked_sessions = 0
+
+    with transaction() as conn:
+        ver_doc = session_repo.find_signup_verification_by_email(otp_key, conn=conn, lock=True)
+        exp_dt = to_dt_or_none(ver_doc.get("expiresAt")) if ver_doc else None
+        if not ver_doc or exp_dt is None or exp_dt <= utc_now_naive():
+            err_payload = (
+                {"error": "Verification OTP expired or not found. Please request a new OTP."},
+                400,
+            )
+        elif int(ver_doc.get("attempts") or 0) >= 5:
+            err_payload = (
+                {"error": "Too many incorrect OTP attempts. Please request a new OTP."},
+                429,
+            )
+        elif hash_reset_token(otp) != ver_doc["otpHash"]:
+            next_attempts = int(ver_doc.get("attempts") or 0) + 1
+            session_repo.increment_signup_verification_attempts(ver_doc["id"], conn=conn)
+            remaining = max(0, 5 - next_attempts)
+            status_code = 429 if remaining == 0 else 400
+            err_payload = (
+                {
+                    "error": (
+                        "Incorrect OTP. Maximum attempts reached; please request a new OTP."
+                        if remaining == 0
+                        else f"Incorrect verification OTP. {remaining} attempt(s) remaining."
+                    )
+                },
+                status_code,
+            )
+        else:
+            locked_target = user_repo.find_by_id(target_user["id"], conn=conn)
+            if not locked_target:
+                err_payload = ({"error": "Target user account not found."}, 404)
+            elif action == "REVOKE_ADMIN" and user_repo.count_admins(conn=conn, lock=True) <= 1:
+                err_payload = (
+                    {"error": "Cannot revoke administrator access from the last remaining Admin account."},
+                    403,
+                )
+            elif action == "GRANT_ADMIN" and locked_target["role"] == "ADMIN":
+                err_payload = ({"error": "User already holds administrator permissions."}, 409)
+            elif action == "REVOKE_ADMIN" and locked_target["role"] != "ADMIN":
+                err_payload = ({"error": "User does not hold administrator permissions."}, 409)
+            else:
+                deleted_rows = session_repo.delete_signup_verification_by_id(ver_doc["id"], conn=conn)
+                if deleted_rows != 1:
+                    err_payload = (
+                        {"error": "Verification OTP has already been used. Please request a new OTP."},
+                        409,
+                    )
+                else:
+                    user_updates = (
+                        {"role": "ADMIN"}
+                        if action == "GRANT_ADMIN"
+                        else {"role": "STUDENT", "adminUserId": None}
+                    )
+                    updated_user = user_repo.update_user_by_id(locked_target["id"], user_updates, conn=conn)
+                    revoked_sessions = session_repo.revoke_active_sessions_for_user(
+                        locked_target["id"], conn=conn
+                    )
+                    actor_id = g.current_user["userId"]
+                    actor_label = g.current_user.get("email") or g.current_user.get("studentId") or actor_id
+                    ts_iso = utc_now_naive().isoformat() + "Z"
+                    activity_repo.create_activity(
+                        activity_type="ADMIN_ACTION",
+                        description=(
+                            f"[{action}] Actor={actor_label} ({actor_id}) -> Target={locked_target['name']} "
+                            f"({locked_target['studentId']}, {locked_target['id']}) updated to role={target_role} "
+                            f"after Brevo Email OTP verification at {ts_iso}; revokedSessions={revoked_sessions}"
+                        ),
+                        related_record_id=locked_target["id"],
+                        actor_user_id=actor_id,
+                        actor_role=g.current_user["role"],
+                        conn=conn,
+                    )
+
+    if err_payload is not None:
+        return jsonify(err_payload[0]), err_payload[1]
+
+    return jsonify(
+        {
+            "verified": True,
+            "action": action,
+            "role": target_role,
+            "sessionsRevoked": revoked_sessions,
+            "student": load_full_user_by_id(updated_user["id"] if updated_user else target_user["id"]),
+            "message": (
+                f"Administrator role granted to {target_user['name']} after OTP verification."
+                if action == "GRANT_ADMIN"
+                else f"Administrator role removed from {target_user['name']} and {revoked_sessions} active session(s) revoked."
+            ),
+        }
+    )
+
+
 @portal_bp.delete("/api/auth/admin/students/<student_id>")
 @authenticate_token
 @require_admin
@@ -861,6 +1259,10 @@ def admin_delete_student(student_id: str):
     target = user_repo.find_by_id(student_id)
     if not target:
         return jsonify({"error": "Student not found"}), 404
+    if _is_protected_primary_admin(target) or target["role"] == "ADMIN":
+        return jsonify(
+            {"error": "Administrator accounts cannot be deleted directly. Revoke admin role via Email OTP first."}
+        ), 403
 
     with transaction() as conn:
         user_repo.delete_user_cascade(target["id"], conn=conn)

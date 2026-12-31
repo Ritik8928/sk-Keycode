@@ -100,6 +100,72 @@ def test_all_eight_service_blueprints_and_routes_registered():
     assert not missing, f"Missing routes: {missing}"
 
 
+def test_homepage_and_clean_urls_serve_real_frontend():
+    app = create_app(_test_settings(False))
+    client = app.test_client()
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "text/html" in home.content_type
+    body = home.get_data(as_text=True)
+    assert "SK KeyCode" in body
+    assert "Master Coding" in body
+    assert '"error"' not in body[:200]
+
+    about = client.get("/about")
+    assert about.status_code == 200
+    assert "text/html" in about.content_type
+
+    portfolio = client.get("/portfolio/SKS-2026-00001")
+    assert portfolio.status_code == 200
+    assert "portfolio" in portfolio.get_data(as_text=True).lower()
+
+    topic = client.get("/notes/html/introduction")
+    assert topic.status_code == 200
+    assert "text/html" in topic.content_type
+
+    missing = client.get("/this-page-does-not-exist")
+    assert missing.status_code == 404
+    assert "text/html" in missing.content_type
+
+    hidden = client.get("/.htaccess")
+    assert hidden.status_code == 404
+
+    api_miss = client.get("/api/does-not-exist")
+    assert api_miss.status_code == 404
+    assert api_miss.is_json
+    assert api_miss.get_json()["error"] == "Endpoint not found"
+
+    css = client.get("/assets/css/home.css")
+    assert css.status_code == 200
+    assert "text/css" in css.content_type
+
+
+def test_admin_notifications_exclude_student_broadcasts():
+    from app.repositories.notification_repo import build_visibility_where_sql
+
+    clause, params = build_visibility_where_sql(
+        {"userId": "admin-id", "email": "admin@example.com", "role": "ADMIN"}
+    )
+    assert "ALL_STUDENTS" not in clause
+    assert params == ["admin-id"]
+
+    student_clause, student_params = build_visibility_where_sql(
+        {"userId": "student-id", "email": "student@example.com", "role": "STUDENT", "isOfficialStudent": True}
+    )
+    assert "LOCAL_STUDENTS" in student_clause
+    assert "GLOBAL" in student_clause
+    assert student_params == ["student-id", "student@example.com"]
+
+    general_clause, general_params = build_visibility_where_sql(
+        {"userId": "gen-id", "email": "gen@example.com", "role": "STUDENT", "isOfficialStudent": False}
+    )
+    assert "LOCAL_STUDENTS" not in general_clause
+    assert "ALL_STUDENTS" not in general_clause
+    assert "n.audience = 'GLOBAL'" in general_clause
+    assert general_params == ["gen-id", "gen@example.com"]
+
+
 def test_livez_and_legacy_svc_health_rewrite():
     app = create_app(_test_settings(False))
     client = app.test_client()

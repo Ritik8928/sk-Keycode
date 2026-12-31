@@ -96,7 +96,7 @@ def get_admin_dashboard_data(conn: Optional[Connection] = None) -> Dict[str, Any
         """SELECT
              SUM(CASE WHEN role = 'STUDENT' AND is_self_registered = 1 THEN 1 ELSE 0 END) AS totalRegistrations,
              SUM(CASE WHEN role = 'STUDENT' AND is_official_student = 1 THEN 1 ELSE 0 END) AS officialStudents,
-             SUM(CASE WHEN role = 'STUDENT' AND is_official_student = 1 AND status = 'ACTIVE' THEN 1 ELSE 0 END) AS activeStudents
+             SUM(CASE WHEN role = 'STUDENT' AND status = 'ACTIVE' THEN 1 ELSE 0 END) AS activeStudents
            FROM users""",
         conn=conn,
     ) or {}
@@ -129,8 +129,11 @@ def get_admin_dashboard_data(conn: Optional[Connection] = None) -> Dict[str, Any
         conn=conn,
     )
     off_months = query_all(
-        """SELECT YEAR(created_at) AS yr, MONTH(created_at) AS mo, COUNT(*) AS cnt
-           FROM users WHERE role = 'STUDENT' AND is_official_student = 1 AND created_at >= %s
+        """SELECT YEAR(COALESCE(official_registered_at, created_at)) AS yr,
+                  MONTH(COALESCE(official_registered_at, created_at)) AS mo,
+                  COUNT(*) AS cnt
+           FROM users
+           WHERE role = 'STUDENT' AND is_official_student = 1 AND COALESCE(official_registered_at, created_at) >= %s
            GROUP BY yr, mo""",
         (month_start,),
         conn=conn,

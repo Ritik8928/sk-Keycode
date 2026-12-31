@@ -1,5 +1,6 @@
 /* SK KeyCode — CodeLab, Coding Challenges & SK AI Mentor Styling */
 .lab-wrapper {
+  width: 100%;
   max-width: 1380px;
   margin: 0 auto;
   padding: 26px 20px 80px;
@@ -311,6 +312,7 @@
 
 /* Chatbot Full View */
 .cb-wrapper {
+  width: 100%;
   max-width: 1080px;
   margin: 0 auto;
   padding: 24px 20px 56px;

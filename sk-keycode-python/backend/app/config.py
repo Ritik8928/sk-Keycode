@@ -94,7 +94,7 @@ def _parse_dsn_fallback(suffix: str) -> Optional[Dict[str, Any]]:
 
 
 def resolve_mysql_config() -> MysqlConfig:
-    env_mode = _pick_first_env(["FLASK_ENV", "NODE_ENV"], "development").lower()
+    env_mode = _pick_first_env(["FLASK_ENV", "APP_ENV"], "development").lower()
     is_prod = env_mode == "production"
     suffix = "_PROD" if is_prod else "_DEV"
     dsn = _parse_dsn_fallback(suffix) or {}
@@ -197,7 +197,7 @@ class Settings:
     admin_email: str = "skclassess1@gmail.com"
     admin_initial_password: str = ""
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-20b"
     brevo_api_key: str = ""
     brevo_sender_email: str = "skclassess1@gmail.com"
     brevo_sender_name: str = "SK Classes"
@@ -211,10 +211,10 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    env_mode = _pick_first_env(["FLASK_ENV", "NODE_ENV"], "development").lower()
+    env_mode = _pick_first_env(["FLASK_ENV", "APP_ENV"], "development").lower()
     is_prod = env_mode == "production"
 
-    frontend_url = _pick_first_env(["FRONTEND_URL"], "http://localhost:3000").rstrip("/")
+    frontend_url = _pick_first_env(["FRONTEND_URL"], "http://127.0.0.1:5000").rstrip("/")
     cors_raw = _pick_first_env(["CORS_ORIGIN"])
     cors_origins = [s.strip().rstrip("/") for s in cors_raw.split(",") if s.strip()] if cors_raw else []
     if frontend_url and frontend_url not in cors_origins:
@@ -237,7 +237,7 @@ def load_settings() -> Settings:
         admin_email=_pick_first_env(["ADMIN_EMAIL"], "skclassess1@gmail.com").lower(),
         admin_initial_password=_pick_first_env(["ADMIN_INITIAL_PASSWORD"]),
         groq_api_key=_pick_first_env(["GROQ_API_KEY"]),
-        groq_model=_pick_first_env(["GROQ_MODEL"], "llama-3.3-70b-versatile"),
+        groq_model=_pick_first_env(["GROQ_MODEL"], "openai/gpt-oss-20b"),
         brevo_api_key=_pick_first_env(["BREVO_API_KEY"]),
         brevo_sender_email=_pick_first_env(
             ["BREVO_SENDER_EMAIL", "OWNER_EMAIL"], "skclassess1@gmail.com"

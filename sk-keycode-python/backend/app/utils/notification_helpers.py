@@ -10,12 +10,12 @@ from ..utils.ids import to_id_str
 def _resolve_target_user(
     submitted_by_user_id: Optional[str], email: Optional[str], conn: Optional[Connection] = None
 ) -> Optional[Dict[str, Any]]:
-    if submitted_by_user_id:
-        by_id = user_repo.find_by_id(submitted_by_user_id, conn=conn)
-        if by_id:
-            return by_id
     if email:
-        return user_repo.find_by_email(email, conn=conn)
+        by_email = user_repo.find_by_email(email, conn=conn)
+        if by_email:
+            return by_email
+    if submitted_by_user_id:
+        return user_repo.find_by_id(submitted_by_user_id, conn=conn)
     return None
 
 
@@ -36,6 +36,9 @@ def create_application_decision_notification(
     )
     approved = status == "APPROVED"
     app_id = application["applicationId"]
+    existing = notification_repo.find_application_decision(app_id, status, conn=conn)
+    if existing:
+        return existing
     title = (
         f"Join Us Application Approved ({app_id})"
         if approved
@@ -106,30 +109,62 @@ def create_assignment_notification(
     )
 
 
+def normalize_announcement_audience(raw: Optional[str]) -> Optional[str]:
+    val = str(raw or "").strip().upper()
+    if val in ("GLOBAL", "ALL_USERS", "GLOBAL_ANNOUNCEMENT"):
+        return "GLOBAL"
+    if val in ("LOCAL", "LOCAL_STUDENTS", "SK_CLASSES", "SK_CLASSES_ONLY", "ALL_STUDENTS"):
+        return "LOCAL_STUDENTS"
+    return None
+
+
+def normalize_announcement_type(raw: Optional[str]) -> Optional[str]:
+    val = str(raw or "ANNOUNCEMENT").strip().upper()
+    if val in ("ANNOUNCEMENT", "ADMIN_ANNOUNCEMENT"):
+        return "ANNOUNCEMENT"
+    if val in ("WEBSITE_RECOMMENDATION", "RECOMMENDATION"):
+        return "WEBSITE_RECOMMENDATION"
+    return None
+
+
 def create_announcement_notification(
     title: str,
     message: str,
     priority: str = "NORMAL",
+    audience: str = "GLOBAL",
+    notif_type: str = "ANNOUNCEMENT",
+    is_active: bool = True,
     admin_user_id: Optional[str] = None,
     conn: Optional[Connection] = None,
 ) -> Optional[Dict[str, Any]]:
     valid_priority = priority if priority in ("NORMAL", "IMPORTANT", "URGENT") else "NORMAL"
-    category = "Important Update" if valid_priority in ("URGENT", "IMPORTANT") else "Announcement"
+    norm_aud = normalize_announcement_audience(audience) or "LOCAL_STUDENTS"
+    norm_type = normalize_announcement_type(notif_type) or "ANNOUNCEMENT"
+    category = (
+        "Website Recommendation"
+        if norm_type == "WEBSITE_RECOMMENDATION"
+        else ("Important Update" if valid_priority in ("URGENT", "IMPORTANT") else "Announcement")
+    )
     return notification_repo.create_notification(
         recipient_user_id=None,
         recipient_email=None,
-        audience="ALL_STUDENTS",
-        notif_type="ANNOUNCEMENT",
+        audience=norm_aud,
+        notif_type=norm_type,
         title=str(title or "").strip(),
         message=str(message or "").strip(),
         priority=valid_priority,
-        metadata={"category": category},
+        is_active=bool(is_active),
+        metadata={
+            "category": category,
+            "audienceScope": norm_aud,
+            "kind": norm_type,
+        },
         created_by=to_id_str(admin_user_id),
         conn=conn,
     )
 
 
-def build_notification_filter_for_user(req_user: Any) -> Dict[str, Optional[str]]:
+def build_notification_filter_for_user(req_user: Any) -> Dict[str, Any]:
     return notification_repo.normalize_visibility_user(req_user)
 
 
@@ -141,7 +176,9 @@ def serialize_notification(doc: Dict[str, Any]) -> Dict[str, Any]:
         "title": doc.get("title"),
         "message": doc.get("message"),
         "priority": doc.get("priority") or "NORMAL",
+        "isActive": bool(doc.get("isActive", True)),
         "metadata": doc.get("metadata") or {},
         "isRead": bool(doc.get("isRead")),
         "createdAt": doc.get("createdAt"),
+        "updatedAt": doc.get("updatedAt"),
     }

@@ -112,16 +112,13 @@
         method: 'POST',
         body: JSON.stringify(p),
       });
+      if (!data || !data.sent || !data.emailSent) {
+        throw new Error((data && (data.error || data.emailNotice)) || 'Verification OTP email could not be delivered via Brevo.');
+      }
       document.getElementById('reg-masked-email').textContent = data.maskedEmail || p.email;
       var noteEl = document.getElementById('reg-email-note');
-      if (data.emailSent) {
-        noteEl.classList.add('sk-hidden');
-        global.SKToast.success('Verification OTP sent to ' + (data.maskedEmail || p.email) + '!');
-      } else {
-        noteEl.classList.remove('sk-hidden');
-        noteEl.innerHTML = '<strong>Brevo Delivery Note:</strong> ' + global.SKApi.escapeHtml(data.emailNotice || 'Authorize email delivery settings to send live OTPs.');
-        global.SKToast.info('OTP generated cleanly.');
-      }
+      noteEl.classList.add('sk-hidden');
+      global.SKToast.success('Verification OTP sent to ' + (data.maskedEmail || p.email) + '!');
 
       step = 'otp';
       document.getElementById('reg-step-details').classList.add('sk-hidden');

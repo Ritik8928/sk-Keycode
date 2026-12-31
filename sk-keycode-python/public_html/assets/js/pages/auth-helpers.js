@@ -24,9 +24,9 @@
     el.innerHTML =
       '<div class="auth-wave-panel">' +
         '<svg aria-hidden="true" viewBox="0 0 400 500" style="position:absolute;inset:0;width:100%;height:100%;opacity:0.22;pointer-events:none">' +
-          '<circle cx="330" cy="70" r="140" fill="none" stroke="#93c5fd" stroke-width="1.2"/>' +
-          '<circle cx="330" cy="70" r="210" fill="none" stroke="#60a5fa" stroke-width="0.9"/>' +
-          '<path d="M-20 380 Q 140 290, 280 390 T 460 360" fill="none" stroke="#bfdbfe" stroke-width="1.5"/>' +
+          '<circle cx="330" cy="70" r="140" fill="none" stroke="#9ca3af" stroke-width="1.2"/>' +
+          '<circle cx="330" cy="70" r="210" fill="none" stroke="#6b7280" stroke-width="0.9"/>' +
+          '<path d="M-20 380 Q 140 290, 280 390 T 460 360" fill="none" stroke="#fca5a5" stroke-width="1.5"/>' +
         '</svg>' +
         '<div class="auth-wave-eyebrow-row">' +
           '<span class="auth-wave-eyebrow">' + e(eyebrow) + '</span>' +

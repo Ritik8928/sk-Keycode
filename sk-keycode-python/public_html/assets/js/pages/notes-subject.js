@@ -30,7 +30,9 @@
       var topics = subj.topics || [];
       var filter = '';
 
-      function draw() {
+      function renderTopicCards() {
+        var listEl = document.getElementById('subj-list-mount');
+        if (!listEl) return;
         var visible = filter.trim()
           ? topics.filter(function (t) {
               var q = filter.trim().toLowerCase();
@@ -38,50 +40,55 @@
             })
           : topics;
 
-        mount.innerHTML =
-          '<div class="subj-hero">' +
-            '<div>' +
-              '<div style="font-size:0.78rem;font-weight:700;color:#1d4ed8;text-transform:uppercase;margin-bottom:6px">' + e(subj.category || 'Course') + ' &bull; ' + topics.length + ' Chapters</div>' +
-              '<h1 class="lrn-title">' + e(subj.name) + '</h1>' +
-              '<p class="lrn-subtitle">' + e(subj.description) + '</p>' +
-            '</div>' +
-            '<input id="subj-filter-input" class="sk-input" style="max-width:280px" placeholder="Filter ' + e(subj.name) + ' chapters..." value="' + e(filter) + '" />' +
-          '</div>' +
-          '<div class="subj-topic-list">' +
-            visible.map(function (t, idx) {
-              return (
-                '<a href="/notes/' + encodeURIComponent(subj.slug) + '/' + encodeURIComponent(t.slug) + '" class="subj-topic-card">' +
-                  '<div style="display:flex;align-items:center;gap:14px">' +
-                    '<div class="subj-index">' + (idx + 1) + '</div>' +
-                    '<div>' +
-                      '<div style="font-weight:700;font-size:0.98rem">' + e(t.title) + '</div>' +
-                      '<div style="font-size:0.84rem;color:var(--text-secondary)">' + e(t.summary) + '</div>' +
-                    '</div>' +
-                  '</div>' +
-                  '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
-                    '<span class="lrn-badge">' + e(t.difficulty || 'Beginner') + '</span>' +
-                    '<span class="lrn-badge" style="background:var(--bg-card);border-color:var(--border);color:var(--text-secondary)">' + e(t.readTime || '10 min') + '</span>' +
-                    '<span style="color:#1d4ed8;font-weight:700">&rarr;</span>' +
-                  '</div>' +
-                '</a>'
-              );
-            }).join('') +
-          '</div>';
-
-        var inp = document.getElementById('subj-filter-input');
-        if (inp) {
-          inp.focus();
-          inp.setSelectionRange(inp.value.length, inp.value.length);
-          inp.oninput = function () { filter = inp.value; draw(); };
+        if (!visible.length) {
+          listEl.innerHTML = '<div style="padding:18px;border-radius:12px;border:1px solid var(--border);background:var(--bg-surface);color:var(--text-secondary)">No matching chapters found.</div>';
+          return;
         }
+
+        listEl.innerHTML = visible.map(function (t, idx) {
+          return (
+            '<a href="/notes/' + encodeURIComponent(subj.slug) + '/' + encodeURIComponent(t.slug) + '" class="subj-topic-card">' +
+              '<div style="display:flex;align-items:center;gap:14px">' +
+                '<div class="subj-index">' + (idx + 1) + '</div>' +
+                '<div>' +
+                  '<div style="font-weight:700;font-size:0.98rem">' + e(t.title) + '</div>' +
+                  '<div style="font-size:0.84rem;color:var(--text-secondary)">' + e(t.summary) + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
+                '<span class="lrn-badge">' + e(t.difficulty || 'Beginner') + '</span>' +
+                '<span class="lrn-badge" style="background:var(--bg-card);border-color:var(--border);color:var(--text-secondary)">' + e(t.readTime || '10 min') + '</span>' +
+                '<span style="color:#dc2626;font-weight:700">&rarr;</span>' +
+              '</div>' +
+            '</a>'
+          );
+        }).join('');
       }
 
-      draw();
+      mount.innerHTML =
+        '<div class="subj-hero">' +
+          '<div>' +
+            '<div style="font-size:0.78rem;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">' + e(subj.category || 'Course') + ' &bull; ' + topics.length + ' Chapters</div>' +
+            '<h1 class="lrn-title">' + e(subj.name) + '</h1>' +
+            '<p class="lrn-subtitle">' + e(subj.description) + '</p>' +
+          '</div>' +
+          '<input id="subj-filter-input" class="sk-input" style="max-width:280px" placeholder="Filter ' + e(subj.name) + ' chapters..." value="' + e(filter) + '" />' +
+        '</div>' +
+        '<div class="subj-topic-list" id="subj-list-mount"></div>';
+
+      renderTopicCards();
+      var inp = document.getElementById('subj-filter-input');
+      if (inp) {
+        inp.oninput = function () {
+          filter = inp.value;
+          renderTopicCards();
+        };
+      }
     } catch (err) {
       if (err && (err.status === 401 || err.status === 403)) {
         mount.innerHTML =
           '<div class="subj-hero" style="display:block">' +
-            '<div style="font-size:0.78rem;font-weight:700;color:#1d4ed8;text-transform:uppercase;margin-bottom:6px">STUDENT ACCESS</div>' +
+            '<div style="font-size:0.78rem;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">STUDENT ACCESS</div>' +
             '<h1 class="lrn-title">Sign in to read ' + e(slug.toUpperCase()) + ' chapters</h1>' +
             '<p class="lrn-subtitle" style="margin-bottom:16px">Full chapter syllabi and interactive Markdown lessons require your SK Classes Student ID session.</p>' +
             '<a href="/auth/login?redirect=' + encodeURIComponent(global.location.pathname) + '" class="sk-submit-btn">Sign In with Student ID &rarr;</a>' +

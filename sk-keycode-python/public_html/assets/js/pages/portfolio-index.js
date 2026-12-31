@@ -10,7 +10,7 @@
 
     if (!user) {
       root.innerHTML =
-        '<div class="pf-card" style="max-width:620px;margin:40px auto;background:#eff6ff;border-color:#bfdbfe">' +
+        '<div class="pf-card" style="max-width:620px;margin:40px auto;background:#f9fafb;border-color:#e5e7eb">' +
           '<div style="font-weight:800;color:var(--accent);font-size:0.8rem;margin-bottom:4px">PRIVATE STUDENT PORTFOLIOS</div>' +
           '<h1 style="font-size:1.4rem;font-weight:800">Sign In Required</h1>' +
           '<p style="color:var(--text-secondary);font-size:0.9rem">Student portfolios are private. Only the student and SK Classes Admin can view a portfolio.</p>' +
@@ -65,7 +65,7 @@
                   '</div>' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px">' +
                     '<span style="font-size:0.8rem;color:var(--text-secondary)">' + ((st.projects || []).length) + ' Projects</span>' +
-                    '<a href="/portfolio/' + encodeURIComponent(displayId) + '" style="color:#1d4ed8;font-weight:700;font-size:0.86rem">View &amp; Edit &rarr;</a>' +
+                    '<a href="/portfolio/' + encodeURIComponent(displayId) + '" style="color:#dc2626;font-weight:600;font-size:0.86rem">View &amp; Edit &rarr;</a>' +
                   '</div>' +
                 '</div>'
               );

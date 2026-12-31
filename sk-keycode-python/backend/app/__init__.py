@@ -126,6 +126,10 @@ def create_app(test_settings: Optional[Settings] = None) -> Flask:
     ):
         app.register_blueprint(bp)
 
+    from .frontend_static import register_frontend
+
+    register_frontend(app)
+
     @app.get("/livez")
     @app.get("/api/livez")
     def livez():

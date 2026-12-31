@@ -1,5 +1,6 @@
 /* SK KeyCode — Static Info Pages (About, Privacy, Contact) */
 .page-wrapper {
+  width: 100%;
   max-width: 1120px;
   margin: 0 auto;
   padding: 36px 20px 80px;
@@ -189,13 +190,20 @@
 .sk-textarea,
 .sk-select {
   width: 100%;
-  padding: 11px 13px;
+  box-sizing: border-box;
+  padding: 10px 13px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-card);
   color: var(--text-primary);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
   outline: none;
+}
+
+.sk-input,
+.sk-select {
+  min-height: 42px;
 }
 
 .sk-input:focus,
@@ -210,13 +218,15 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 18px;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 10px 18px;
   border-radius: 10px;
   border: none;
   background: #111827;
   color: #ffffff;
   font-weight: 600;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   cursor: pointer;
 }
 

@@ -76,10 +76,14 @@
             method: 'POST',
             body: JSON.stringify({ email: adminEmail }),
           });
-          adminNotice = d.emailNotice || d.message || 'Check the verified Admin email inbox for the single-use reset link.';
-          global.SKToast.success('Admin reset request processed.');
+          if (!d || !d.sent || !d.emailSent) {
+            throw new Error((d && (d.error || d.emailNotice)) || 'Failed to send admin recovery email via Brevo.');
+          }
+          adminNotice = d.message || 'Check the verified Admin email inbox for the single-use reset link.';
+          global.SKToast.success('Admin reset link sent via Brevo.');
         } catch (err) {
-          global.SKToast.error(err && err.message ? err.message : 'Admin recovery failed.');
+          adminNotice = err && err.message ? err.message : 'Admin recovery email failed.';
+          global.SKToast.error(adminNotice);
         } finally {
           loading = false;
           render();
@@ -203,11 +207,14 @@
         method: 'POST',
         body: JSON.stringify({ identifier: identifier }),
       });
+      if (d && d.sent === false) {
+        throw new Error(d.error || d.emailNotice || 'Failed to deliver recovery OTP email.');
+      }
       maskedEmail = d.maskedEmail || 'your registered email';
-      emailNotice = d.emailSent ? '' : (d.emailNotice || '');
+      emailNotice = d.emailSent ? '' : (d.message || d.emailNotice || '');
       step = 'otp';
       startCooldown();
-      global.SKToast.success(d.emailSent ? '6-digit OTP sent!' : 'OTP generated cleanly.');
+      global.SKToast.success(d.emailSent ? '6-digit OTP sent to ' + maskedEmail + '!' : (d.message || 'Verification initiated.'));
     } catch (err) {
       global.SKToast.error(err && err.message ? err.message : 'Failed to send OTP.');
     } finally {

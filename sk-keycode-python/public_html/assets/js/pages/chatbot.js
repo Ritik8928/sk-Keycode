@@ -6,6 +6,8 @@
   var sessionId = '';
   var sending = false;
   var typeTimer = null;
+  var renderSeq = 0;
+  var lastFailedPrompt = '';
   var messages = [
     {
       role: 'assistant',
@@ -39,20 +41,35 @@
   async function renderMessages() {
     var box = document.getElementById('cb-messages');
     if (!box) return;
+    var seq = ++renderSeq;
     var htmlParts = [];
     for (var i = 0; i < messages.length; i++) {
       var m = messages[i];
       if (m.role === 'user') {
         htmlParts.push('<div class="sk-chat-msg-user">' + e(m.content) + '</div>');
+      } else if (m.isError) {
+        htmlParts.push(
+          '<div class="sk-chat-msg-error" style="max-width:85%">' +
+            '<div>' + e(m.content) + '</div>' +
+            (lastFailedPrompt ? '<button type="button" class="sk-chat-retry-btn" data-cb-retry="1">Retry</button>' : '') +
+          '</div>'
+        );
       } else if (m.content) {
         var md = await global.SKMarkdown.renderMarkdown(m.content);
+        if (seq !== renderSeq) return;
         htmlParts.push('<div class="sk-chat-msg-bot" style="max-width:85%;padding:14px 18px">' + md + '</div>');
       } else {
         htmlParts.push('<div class="sk-chat-msg-bot"><div class="sk-typing-dots"><span></span><span></span><span></span></div></div>');
       }
     }
+    if (seq !== renderSeq) return;
     box.innerHTML = htmlParts.join('');
     box.scrollTop = box.scrollHeight;
+    box.querySelectorAll('[data-cb-retry]').forEach(function (btn) {
+      btn.onclick = function () {
+        if (lastFailedPrompt && !sending) sendMessage(lastFailedPrompt);
+      };
+    });
   }
 
   function animateReply(fullText) {
@@ -89,13 +106,17 @@
     if (!sessionId) sessionId = getOrCreateSessionId();
 
     if (inp) inp.value = '';
+    lastFailedPrompt = text;
     sending = true;
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
     if (inp) inp.disabled = true;
 
     messages.push({ role: 'user', content: text });
     messages.push({ role: 'assistant', content: '' });
     renderMessages();
+
+    var controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+    var timerId = controller ? global.setTimeout(function () { controller.abort(); }, 35000) : null;
 
     try {
       var sendJson = function (sid) {
@@ -103,6 +124,7 @@
           method: 'POST',
           credentials: 'include',
           headers: global.SKApi.getAuthHeaders(),
+          signal: controller ? controller.signal : undefined,
           body: JSON.stringify({ sessionId: sid, message: text, pageContext: '/chatbot' }),
         });
       };
@@ -114,16 +136,24 @@
       var data = await res.json().catch(function () { return {}; });
       if (!res.ok) throw new Error(data.error || 'Chatbot service returned HTTP ' + res.status);
 
-      await animateReply(String(data.reply || data.message || ''));
+      var reply = String(data.reply || data.message || '').trim();
+      if (!reply) throw new Error('AI Tutor returned an empty response.');
+      lastFailedPrompt = '';
+      await animateReply(reply);
     } catch (err) {
+      var errText = err && err.name === 'AbortError'
+        ? 'Request timed out waiting for AI Tutor response. Please retry.'
+        : (err && err.message ? err.message : 'AI Tutor service unavailable.');
       messages[messages.length - 1] = {
         role: 'assistant',
-        content: 'SK AI Mentor error: ' + (err && err.message ? err.message : 'Service unavailable.'),
+        isError: true,
+        content: errText,
       };
       renderMessages();
     } finally {
+      if (timerId) global.clearTimeout(timerId);
       sending = false;
-      if (btn) btn.disabled = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
       if (inp) { inp.disabled = false; inp.focus(); }
     }
   }

@@ -102,15 +102,17 @@ def run_code():
 
     # Shared cPanel Passenger WSGI MUST NEVER execute untrusted user code locally.
     if language == "java":
+        java_reason = (
+            "Java execution is unsupported on GoDaddy cPanel Starter hosting because a JDK "
+            "(javac/java) is not available and no external sandbox runner (SANDBOX_RUNNER_URL) is configured."
+        )
         return jsonify(
             {
                 "executed": False,
                 "executionTarget": "unsupported",
+                "error": java_reason,
                 "stdout": "",
-                "stderr": (
-                    "Java execution is unsupported on GoDaddy cPanel Starter hosting because a JDK "
-                    "(javac/java) is not available and no external sandbox runner (SANDBOX_RUNNER_URL) is configured."
-                ),
+                "stderr": java_reason,
                 "exitCode": 1,
                 "executionTimeMs": 0,
                 "runtime": "JDK Unavailable",

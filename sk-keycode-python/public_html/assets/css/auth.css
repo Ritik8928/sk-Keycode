@@ -420,6 +420,18 @@
   line-height: 1.45;
 }
 
+.auth-error-banner {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
 .auth-verified-pill {
   display: flex;
   align-items: center;

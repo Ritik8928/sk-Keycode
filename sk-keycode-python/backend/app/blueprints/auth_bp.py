@@ -2,11 +2,14 @@
 
 import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import json
 import logging
 import os
 import re
 import secrets
+import time
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlencode
 from flask import Blueprint, current_app, g, jsonify, make_response, redirect, request
@@ -18,6 +21,7 @@ from ..utils.auth_middleware import (
     SESSION_COOKIE_NAME,
     authenticate_token,
     create_session_for_user,
+    get_session_secret,
     hash_password,
     hash_reset_token,
     optional_auth,
@@ -97,19 +101,69 @@ def validate_strong_admin_password(pw: Any) -> Optional[str]:
     return None
 
 
+_OAUTH_STATE_COOKIE = "sk_oauth_state"
+_OAUTH_STATE_TTL_SECONDS = 600
+
+
 def resolve_safe_frontend_origin(candidate_origin: Optional[str] = None) -> str:
     settings = current_app.config["SETTINGS"]
-    default_origin = (settings.frontend_url or "http://localhost:3000").rstrip("/")
+    default_origin = (settings.frontend_url or "http://127.0.0.1:5000").rstrip("/")
+    req_origin = (request.host_url or "").rstrip("/")
     allowed = {
         default_origin,
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
+        *([req_origin] if req_origin.startswith(("http://", "https://")) else []),
+        "http://127.0.0.1:5000",
+        "http://localhost:5000",
         *(o.rstrip("/") for o in settings.cors_origins),
     }
     raw = str(candidate_origin or request.headers.get("Origin") or "").strip().rstrip("/")
     if raw and raw in allowed:
         return raw
+    if not str(candidate_origin or "").strip() and req_origin and req_origin in allowed:
+        return req_origin
     return default_origin
+
+
+def _sign_google_oauth_state(state_data: Dict[str, str]) -> Tuple[str, str]:
+    nonce = secrets.token_urlsafe(24)
+    payload_dict = dict(state_data)
+    payload_dict["nonce"] = nonce
+    payload_dict["iat"] = str(int(time.time()))
+    raw_json = json.dumps(payload_dict, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
+    sig = hmac.new(get_session_secret().encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}", hash_reset_token(nonce)
+
+
+def _verify_google_oauth_state(
+    raw_state: Optional[str], cookie_nonce_hash: Optional[str]
+) -> Optional[Dict[str, str]]:
+    if not raw_state or "." not in str(raw_state):
+        return None
+    b64, sig = str(raw_state).rsplit(".", 1)
+    expected_sig = hmac.new(
+        get_session_secret().encode("utf-8"), b64.encode("ascii"), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(expected_sig, sig):
+        return None
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        decoded = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(decoded, dict):
+        return None
+    nonce = str(decoded.get("nonce") or "")
+    try:
+        iat = int(decoded.get("iat") or 0)
+    except (TypeError, ValueError):
+        return None
+    now_ts = int(time.time())
+    if not nonce or iat <= 0 or abs(now_ts - iat) > _OAUTH_STATE_TTL_SECONDS:
+        return None
+    if not cookie_nonce_hash or not hmac.compare_digest(str(cookie_nonce_hash), hash_reset_token(nonce)):
+        return None
+    return {k: str(v or "") for k, v in decoded.items() if k not in ("nonce", "iat")}
 
 
 def split_name_parts(full_name: str, explicit: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[str], Optional[str]]:
@@ -450,7 +504,6 @@ def register_send_otp():
     otp = str(secrets.randbelow(900000) + 100000)
     otp_hash = hash_reset_token(otp)
     expires_at = utc_now_naive() + timedelta(minutes=15)
-    session_repo.upsert_signup_verification(d["email"], otp_hash, expires_at)
 
     email_res = send_brevo_email(
         to_email=d["email"],
@@ -473,21 +526,27 @@ def register_send_otp():
     )
 
     masked = mask_email(d["email"])
-    payload: Dict[str, Any] = {
-        "sent": True,
-        "emailSent": bool(email_res.get("sent")),
-        "maskedEmail": masked,
-        "message": (
-            f"Verification OTP sent to {masked}."
-            if email_res.get("sent")
-            else "Verification OTP generated. Authorize server IP in Brevo to enable live email delivery."
-        ),
-    }
-    if not email_res.get("sent") and email_res.get("reason"):
-        payload["emailNotice"] = email_res["reason"]
-    if not current_app.config["SETTINGS"].is_prod and not email_res.get("sent"):
-        payload["devOtp"] = otp
-    return jsonify(payload)
+    if not email_res.get("sent"):
+        reason = email_res.get("reason") or "Failed to deliver verification OTP email via Brevo."
+        return jsonify(
+            {
+                "sent": False,
+                "emailSent": False,
+                "maskedEmail": masked,
+                "error": f"Could not send verification OTP email: {reason}",
+                "emailNotice": reason,
+            }
+        ), 502
+
+    session_repo.upsert_signup_verification(d["email"], otp_hash, expires_at)
+    return jsonify(
+        {
+            "sent": True,
+            "emailSent": True,
+            "maskedEmail": masked,
+            "message": f"Verification OTP sent to {masked}.",
+        }
+    )
 
 
 @auth_bp.post("/api/auth/register/verify-otp")
@@ -588,8 +647,8 @@ def login():
     cookie_holder = make_response()
     token = create_session_for_user(user, response=cookie_holder, remember_me=remember_me)
     resp = make_response(jsonify({"token": token, "user": full_user}), 200)
-    if "Set-Cookie" in cookie_holder.headers:
-        resp.headers["Set-Cookie"] = cookie_holder.headers["Set-Cookie"]
+    for sc in cookie_holder.headers.getlist("Set-Cookie"):
+        resp.headers.add("Set-Cookie", sc)
     return resp
 
 
@@ -624,18 +683,6 @@ def forgot_password():
     raw_token = os.urandom(32).hex()
     expires_at = utc_now_naive() + timedelta(minutes=15)
 
-    with transaction() as conn:
-        session_repo.delete_unused_password_reset_tokens(user["id"], conn=conn)
-        session_repo.create_password_reset_token(
-            token_hash=hash_reset_token(raw_token),
-            otp_hash=hash_reset_token(otp),
-            purpose="STUDENT_OTP",
-            attempts=0,
-            user_id=user["id"],
-            expires_at=expires_at,
-            conn=conn,
-        )
-
     email_res = send_brevo_email(
         to_email=user["email"],
         to_name=user["name"],
@@ -656,19 +703,38 @@ def forgot_password():
         text_content=f"Hi {user['name']} ({user['studentId']}), your SK Classes password reset OTP is {otp}. Valid for 15 minutes.",
     )
 
-    payload: Dict[str, Any] = {
-        "message": generic_msg,
-        "maskedEmail": mask_email(user["email"]),
-        "emailSent": bool(email_res.get("sent")),
-    }
-    if not email_res.get("sent") and email_res.get("reason"):
-        payload["emailNotice"] = email_res["reason"]
-    if not current_app.config["SETTINGS"].is_prod:
-        payload["devResetToken"] = raw_token
-        payload["devResetUrl"] = f"/auth/reset-password?token={raw_token}"
-        if not email_res.get("sent"):
-            payload["devOtp"] = otp
-    return jsonify(payload)
+    if not email_res.get("sent"):
+        reason = email_res.get("reason") or "Failed to send password reset OTP email via Brevo."
+        return jsonify(
+            {
+                "sent": False,
+                "emailSent": False,
+                "maskedEmail": mask_email(user["email"]),
+                "error": f"Could not send password reset email: {reason}",
+                "emailNotice": reason,
+            }
+        ), 502
+
+    with transaction() as conn:
+        session_repo.delete_unused_password_reset_tokens(user["id"], conn=conn)
+        session_repo.create_password_reset_token(
+            token_hash=hash_reset_token(raw_token),
+            otp_hash=hash_reset_token(otp),
+            purpose="STUDENT_OTP",
+            attempts=0,
+            user_id=user["id"],
+            expires_at=expires_at,
+            conn=conn,
+        )
+
+    return jsonify(
+        {
+            "sent": True,
+            "message": generic_msg,
+            "maskedEmail": mask_email(user["email"]),
+            "emailSent": True,
+        }
+    )
 
 
 @auth_bp.post("/api/auth/verify-otp")
@@ -680,7 +746,9 @@ def verify_reset_otp():
     if not raw_id or not re.match(r"^\d{6}$", otp):
         return jsonify({"error": "Valid Email/Student ID and 6-digit OTP are required"}), 400
 
-    user = user_repo.find_by_email(raw_id) if "@" in raw_id else user_repo.find_by_any_student_id(raw_id)
+    user = user_repo.find_by_login_identifier(raw_id)
+    if user and user["role"] == "ADMIN":
+        return jsonify({"error": "Admin password must be reset via Admin recovery."}), 403
     if not user or user["status"] != "ACTIVE":
         return jsonify({"error": "Invalid or expired OTP"}), 400
 
@@ -727,7 +795,9 @@ def reset_password():
     if token:
         reset_doc = session_repo.find_reset_by_token_hash(hash_reset_token(token))
     elif raw_id and re.match(r"^\d{6}$", otp):
-        target = user_repo.find_by_email(raw_id) if "@" in raw_id else user_repo.find_by_any_student_id(raw_id)
+        target = user_repo.find_by_login_identifier(raw_id)
+        if target and target["role"] == "ADMIN":
+            return jsonify({"error": "Admin password must be reset via Admin recovery."}), 403
         if target:
             reset_doc = session_repo.find_latest_reset_by_otp_hash(target["id"], hash_reset_token(otp))
 
@@ -774,8 +844,8 @@ def reset_password():
             ),
             200,
         )
-        if "Set-Cookie" in cookie_holder.headers:
-            resp.headers["Set-Cookie"] = cookie_holder.headers["Set-Cookie"]
+        for sc in cookie_holder.headers.getlist("Set-Cookie"):
+            resp.headers.add("Set-Cookie", sc)
         return resp
 
     return jsonify({"reset": True, "message": "Password updated successfully. You can now sign in."})
@@ -854,19 +924,6 @@ def admin_forgot_password():
 
     raw_token = os.urandom(32).hex()
     expires_at = utc_now_naive() + timedelta(minutes=15)
-    with transaction() as conn:
-        session_repo.delete_unused_password_reset_tokens(
-            admin_user["id"], purpose="ADMIN_RESET", conn=conn
-        )
-        session_repo.create_password_reset_token(
-            token_hash=hash_reset_token(raw_token),
-            purpose="ADMIN_RESET",
-            attempts=0,
-            user_id=admin_user["id"],
-            expires_at=expires_at,
-            conn=conn,
-        )
-
     safe_origin = resolve_safe_frontend_origin(body.get("origin"))
     reset_link = f"{safe_origin}/auth/reset-password?{urlencode({'token': raw_token, 'role': 'admin'})}"
     email_res = send_brevo_email(
@@ -890,19 +947,38 @@ def admin_forgot_password():
         text_content=f"SK Classes Admin Password Recovery ({fixed_id}): Use this single-use 15-minute link to reset your admin password: {reset_link}",
     )
 
-    resp_payload: Dict[str, Any] = {
-        "sent": True,
-        "emailSent": bool(email_res.get("sent")),
-        "expiresInMinutes": 15,
-        "message": (
-            f"Password reset link sent to {verified_email} via Brevo (expires in 15 minutes)."
-            if email_res.get("sent")
-            else "Single-use admin reset link created. Authorize Brevo IP to complete email delivery."
-        ),
-    }
-    if not email_res.get("sent") and email_res.get("reason"):
-        resp_payload["emailNotice"] = email_res["reason"]
-    return jsonify(resp_payload)
+    if not email_res.get("sent"):
+        reason = email_res.get("reason") or "Failed to send admin recovery email via Brevo."
+        return jsonify(
+            {
+                "sent": False,
+                "emailSent": False,
+                "error": f"Could not send admin recovery email: {reason}",
+                "emailNotice": reason,
+            }
+        ), 502
+
+    with transaction() as conn:
+        session_repo.delete_unused_password_reset_tokens(
+            admin_user["id"], purpose="ADMIN_RESET", conn=conn
+        )
+        session_repo.create_password_reset_token(
+            token_hash=hash_reset_token(raw_token),
+            purpose="ADMIN_RESET",
+            attempts=0,
+            user_id=admin_user["id"],
+            expires_at=expires_at,
+            conn=conn,
+        )
+
+    return jsonify(
+        {
+            "sent": True,
+            "emailSent": True,
+            "expiresInMinutes": 15,
+            "message": f"Password reset link sent to {mask_email(verified_email)} via Brevo (expires in 15 minutes).",
+        }
+    )
 
 
 @auth_bp.post("/api/auth/admin/reset-password")
@@ -1130,7 +1206,7 @@ def google_oauth_url():
     raw_redirect = str(request.args.get("redirect") or "")
     safe_redirect = raw_redirect if raw_redirect.startswith("/") and not raw_redirect.startswith("//") else ""
 
-    state_json = json.dumps(
+    state_payload, nonce_hash = _sign_google_oauth_state(
         {
             "redirect": safe_redirect,
             "course": str(request.args.get("course") or ""),
@@ -1138,8 +1214,7 @@ def google_oauth_url():
             "city": str(request.args.get("city") or ""),
             "origin": origin,
         }
-    ).encode("utf-8")
-    state_payload = base64.urlsafe_b64encode(state_json).decode("ascii").rstrip("=")
+    )
 
     params = urlencode(
         {
@@ -1152,7 +1227,20 @@ def google_oauth_url():
             "state": state_payload,
         }
     )
-    return jsonify({"url": f"https://accounts.google.com/o/oauth2/v2/auth?{params}"})
+    resp = make_response(
+        jsonify({"url": f"https://accounts.google.com/o/oauth2/v2/auth?{params}", "redirectUri": redirect_uri}),
+        200,
+    )
+    resp.set_cookie(
+        _OAUTH_STATE_COOKIE,
+        nonce_hash,
+        max_age=_OAUTH_STATE_TTL_SECONDS,
+        httponly=True,
+        samesite="Lax",
+        secure=bool(settings.is_prod),
+        path="/",
+    )
+    return resp
 
 
 @auth_bp.get("/api/auth/google/callback")
@@ -1161,30 +1249,30 @@ def google_oauth_callback():
     client_id = settings.google_client_id
     client_secret = settings.google_client_secret
 
-    state_obj: Dict[str, str] = {
-        "redirect": "",
-        "course": "",
-        "batchTiming": "",
-        "city": "",
-        "origin": settings.frontend_url or "http://localhost:3000",
-    }
-    raw_state = request.args.get("state")
-    if raw_state:
-        try:
-            padded = str(raw_state) + "=" * (-len(str(raw_state)) % 4)
-            decoded = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-            if isinstance(decoded, dict):
-                state_obj.update({k: str(v or "") for k, v in decoded.items()})
-        except Exception:
-            pass
+    fallback_origin = resolve_safe_frontend_origin(None)
+    state_obj = _verify_google_oauth_state(
+        request.args.get("state"),
+        request.cookies.get(_OAUTH_STATE_COOKIE),
+    )
+
+    def _redirect_with_clear(target_url: str, extra_resp: Optional[Any] = None):
+        r = redirect(target_url)
+        r.delete_cookie(_OAUTH_STATE_COOKIE, path="/")
+        if extra_resp is not None and "Set-Cookie" in extra_resp.headers:
+            for sc in extra_resp.headers.getlist("Set-Cookie"):
+                r.headers.add("Set-Cookie", sc)
+        return r
+
+    if state_obj is None:
+        return _redirect_with_clear(f"{fallback_origin}/auth/login?error=google_invalid_state")
 
     safe_origin = resolve_safe_frontend_origin(state_obj.get("origin"))
 
     if request.args.get("error") or not request.args.get("code"):
         err_param = urlencode({"error": str(request.args.get("error") or "google_cancelled")})
-        return redirect(f"{safe_origin}/auth/login?{err_param}")
+        return _redirect_with_clear(f"{safe_origin}/auth/login?{err_param}")
     if not client_id or not client_secret:
-        return redirect(f"{safe_origin}/auth/login?error=google_not_configured")
+        return _redirect_with_clear(f"{safe_origin}/auth/login?error=google_not_configured")
 
     redirect_uri = settings.google_redirect_uri or f"{safe_origin}/api/auth/google/callback"
     try:
@@ -1201,11 +1289,11 @@ def google_oauth_callback():
         )
         token_data = token_resp.json() if token_resp.content else {}
         if not token_resp.ok or not token_data.get("id_token"):
-            return redirect(f"{safe_origin}/auth/login?error=google_token_exchange_failed")
+            return _redirect_with_clear(f"{safe_origin}/auth/login?error=google_token_exchange_failed")
 
         verified, err_tuple = _verify_google_id_token(token_data["id_token"], client_id)
         if err_tuple or not verified:
-            return redirect(f"{safe_origin}/auth/login?error=google_auth_failed")
+            return _redirect_with_clear(f"{safe_origin}/auth/login?error=google_auth_failed")
 
         cookie_holder = make_response()
         result, upsert_err = _upsert_google_authenticated_user(
@@ -1218,7 +1306,7 @@ def google_oauth_callback():
             cookie_response=cookie_holder,
         )
         if upsert_err or not result:
-            return redirect(f"{safe_origin}/auth/login?error=google_auth_failed")
+            return _redirect_with_clear(f"{safe_origin}/auth/login?error=google_auth_failed")
 
         raw_red = state_obj.get("redirect", "")
         if raw_red.startswith("/") and not raw_red.startswith("//"):
@@ -1233,13 +1321,10 @@ def google_oauth_callback():
         else:
             dest_url = f"{safe_origin}{default_dest}"
 
-        resp = redirect(dest_url)
-        if "Set-Cookie" in cookie_holder.headers:
-            resp.headers["Set-Cookie"] = cookie_holder.headers["Set-Cookie"]
-        return resp
+        return _redirect_with_clear(dest_url, extra_resp=cookie_holder)
     except Exception as exc:
         logger.error("Google OAuth callback error: %s", exc)
-        return redirect(f"{safe_origin}/auth/login?error=google_auth_failed")
+        return _redirect_with_clear(f"{safe_origin}/auth/login?error=google_auth_failed")
 
 
 @auth_bp.post("/api/auth/set-password")
@@ -1354,8 +1439,8 @@ def google_token_login():
 
     status_code = 201 if result["isNewUser"] else 200
     resp = make_response(jsonify(result), status_code)
-    if "Set-Cookie" in cookie_holder.headers:
-        resp.headers["Set-Cookie"] = cookie_holder.headers["Set-Cookie"]
+    for sc in cookie_holder.headers.getlist("Set-Cookie"):
+        resp.headers.add("Set-Cookie", sc)
     return resp
 
 

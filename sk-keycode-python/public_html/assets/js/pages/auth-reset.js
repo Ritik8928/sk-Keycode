@@ -4,7 +4,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     var params = new URLSearchParams(global.location.search);
-    var isAdminReset = params.get('mode') === 'admin';
+    var isAdminReset = params.get('mode') === 'admin' || params.get('role') === 'admin';
     var token = params.get('token') || '';
 
     global.SKAuthUI.renderWavePanel(

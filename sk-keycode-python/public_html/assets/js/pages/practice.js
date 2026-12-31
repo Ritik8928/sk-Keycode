@@ -32,9 +32,9 @@
 
   function diffColorStyle(diff) {
     if (diff === 'Easy') return 'color:#15803d';
-    if (diff === 'Medium') return 'color:#1d4ed8';
+    if (diff === 'Medium') return 'color:#d97706';
     if (diff === 'Hard') return 'color:#dc2626';
-    return 'color:#0f2942';
+    return 'color:#374151';
   }
 
   function renderCertMilestone() {
@@ -153,7 +153,7 @@
       '</div>' +
       '<div class="pr-sig-banner">' +
         '<span>Required entry function: <code>' + e(problem.functionName || 'solve') + '</code></span>' +
-        '<span style="color:#1e40af;font-weight:600">Graded cleanly via Browser Web Worker + Server Validation</span>' +
+        '<span style="color:#4b5563;font-weight:600">Graded cleanly via Browser Web Worker + Server Validation</span>' +
       '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
         '<select id="pr-lang-select" class="lab-select">' +

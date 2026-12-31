@@ -1,11 +1,79 @@
-/* SK KeyCode — Homepage Styling (Clean Neutral & Restrained Red Academic Palette) */
+/* SK KeyCode — Homepage Background Redesign (Dark Obsidian & Ember Lighting) + Preserved Cards */
+body.home-page {
+  background: #090504;
+}
+
 .home-wrapper {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  overflow-x: hidden;
+  min-height: 100%;
+  padding-bottom: 8px;
+  overflow-x: clip;
+  background: linear-gradient(180deg, #0b0605 0%, #140906 30%, #0d0605 68%, #090504 100%);
+}
+
+.home-bg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 68% 52% at 24% 26%, rgba(212, 62, 22, 0.36) 0%, rgba(128, 28, 8, 0.16) 48%, rgba(11, 6, 5, 0) 76%),
+    radial-gradient(ellipse 58% 54% at 78% 38%, rgba(232, 78, 34, 0.3) 0%, rgba(140, 32, 10, 0.14) 52%, rgba(11, 6, 5, 0) 78%),
+    radial-gradient(ellipse 60% 48% at 62% 84%, rgba(186, 46, 14, 0.22) 0%, rgba(11, 6, 5, 0) 72%),
+    linear-gradient(180deg, #0b0605 0%, #130805 45%, #090504 100%);
+}
+
+.home-bg-glow-top,
+.home-bg-glow-arc,
+.home-bg-glow-bottom {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  will-change: transform;
+}
+
+.home-bg-glow-top {
+  width: 56vw;
+  max-width: 780px;
+  height: 360px;
+  left: -8%;
+  top: 10%;
+  background: radial-gradient(circle, rgba(234, 81, 40, 0.34) 0%, rgba(154, 38, 12, 0.12) 60%, transparent 100%);
+}
+
+.home-bg-glow-arc {
+  width: 62vw;
+  max-width: 880px;
+  height: 440px;
+  right: -12%;
+  top: 18%;
+  background: radial-gradient(circle, rgba(242, 92, 42, 0.28) 0%, rgba(173, 42, 12, 0.14) 58%, transparent 100%);
+}
+
+.home-bg-glow-bottom {
+  width: 54vw;
+  max-width: 740px;
+  height: 360px;
+  left: 14%;
+  bottom: -6%;
+  background: radial-gradient(circle, rgba(210, 58, 20, 0.26) 0%, rgba(110, 24, 8, 0.1) 60%, transparent 100%);
+}
+
+.home-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.92;
 }
 
 .hero-shell {
-  padding: 48px 20px 40px;
+  position: relative;
+  z-index: 1;
+  padding: 52px 20px 44px;
   max-width: 1140px;
   margin: 0 auto;
   text-align: center;
@@ -17,28 +85,28 @@
   gap: 8px;
   padding: 5px 12px;
   border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: rgba(234, 81, 40, 0.16);
+  border: 1px solid rgba(255, 120, 82, 0.36);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #b91c1c;
+  color: #ffb49d;
   margin-bottom: 16px;
 }
 
 .hero-title {
   font-family: var(--font-jakarta);
-  font-size: clamp(1.6rem, 2.6vw, 2.2rem);
+  font-size: clamp(1.6rem, 2.6vw, 2.25rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.24;
   margin-bottom: 14px;
-  color: #111827;
+  color: #ffffff;
 }
 
 .hero-accent {
-  color: #dc2626;
+  color: #ff623a;
 }
 
 .hero-subtitle {
@@ -46,7 +114,11 @@
   margin: 0 auto 24px;
   font-size: 0.98rem;
   line-height: 1.65;
-  color: #4b5563;
+  color: #d4d4d8;
+}
+
+.hero-subtitle strong {
+  color: #ffffff;
 }
 
 .hero-ctas {
@@ -78,6 +150,16 @@
   background: #dc2626;
 }
 
+.hero-ctas .btn-primary {
+  background: #ea5128;
+  box-shadow: 0 6px 20px rgba(234, 81, 40, 0.35);
+}
+
+.hero-ctas .btn-primary:hover {
+  background: #ff5f36;
+  transform: translateY(-1px);
+}
+
 .btn-secondary {
   display: inline-flex;
   align-items: center;
@@ -95,8 +177,8 @@
 }
 
 .btn-secondary:hover {
-  border-color: #111827;
-  background: #f9fafb;
+  border-color: #ffffff;
+  background: #f3f4f6;
 }
 
 /* Academic Student Spotlight Card */
@@ -106,15 +188,15 @@
   padding: 28px 30px;
   border-radius: 12px;
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-top: 3px solid #dc2626;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 3px solid #ea5128;
   color: #111827;
   display: grid;
   grid-template-columns: 1.35fr 0.65fr;
   align-items: center;
   gap: 24px;
   text-align: left;
-  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.04);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
 }
 
 .spotlight-badge {
@@ -208,9 +290,19 @@
 }
 
 .home-section {
+  position: relative;
+  z-index: 1;
   max-width: 1140px;
   margin: 0 auto 64px;
   padding: 0 20px;
+}
+
+.home-wrapper > .sk-admission-cta-card {
+  position: relative;
+  z-index: 1;
+  margin-left: auto;
+  margin-right: auto;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
 }
 
 .section-head {
@@ -228,6 +320,10 @@
   margin-bottom: 8px;
 }
 
+.home-section > .section-head .section-eyebrow {
+  color: #ff7e5b;
+}
+
 .section-title {
   font-family: var(--font-jakarta);
   font-size: clamp(1.3rem, 2vw, 1.7rem);
@@ -236,10 +332,18 @@
   margin-bottom: 10px;
 }
 
+.home-section > .section-head .section-title {
+  color: #ffffff;
+}
+
 .section-sub {
   font-size: 0.94rem;
   line-height: 1.62;
   color: #4b5563;
+}
+
+.home-section > .section-head .section-sub {
+  color: #d4d4d8;
 }
 
 .about-card {
@@ -292,9 +396,9 @@
   height: 36px;
   padding: 0 15px;
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  color: #4b5563;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
   font-weight: 600;
   font-size: 0.85rem;
   cursor: pointer;
@@ -302,13 +406,14 @@
 }
 
 .track-tab:hover {
-  border-color: #9ca3af;
-  color: #111827;
+  border-color: rgba(255, 112, 74, 0.5);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 .track-tab.active {
-  background: #111827;
-  border-color: #111827;
+  background: #ea5128;
+  border-color: #ea5128;
   color: #ffffff;
 }
 
@@ -507,5 +612,8 @@ a.info-card:hover {
   }
   .spotlight-portrait-wrap {
     justify-content: center;
+  }
+  .home-bg-svg {
+    opacity: 0.45;
   }
 }

@@ -62,7 +62,7 @@
         '</div>' +
         '<div class="topic-markdown">' + renderedMarkdown + '</div>' +
         '<div class="topic-code-section">' +
-          '<div class="topic-code-head"><strong>Interactive Code Snapshot</strong><a href="/editor" style="color:#1d4ed8;font-weight:700">Try in Code Editor &rarr;</a></div>' +
+          '<div class="topic-code-head"><strong>Interactive Code Snapshot</strong><a href="/editor" style="color:#dc2626;font-weight:600">Try in Code Editor &rarr;</a></div>' +
           highlightedCode +
         '</div>' +
         '<div class="topic-footer-actions">' +
@@ -107,7 +107,7 @@
         articleEl.innerHTML =
           '<a href="/notes" style="color:var(--text-secondary)">&larr; All Subjects</a>' +
           '<div style="margin-top:14px">' +
-            '<div style="font-size:0.78rem;font-weight:700;color:#1d4ed8;text-transform:uppercase;margin-bottom:6px">STUDENT ACCESS</div>' +
+            '<div style="font-size:0.78rem;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">STUDENT ACCESS</div>' +
             '<h1 class="lrn-title" style="margin-bottom:8px">Sign in to view this lesson chapter</h1>' +
             '<p style="color:var(--text-secondary);font-size:0.92rem;margin-bottom:16px">Sign in with your SK Classes Student ID to read full Markdown explanations, syntax-highlighted code snapshots, and save +25 XP progress.</p>' +
             '<a href="/auth/login?redirect=' + encodeURIComponent(global.location.pathname) + '" class="sk-submit-btn">Sign In to Continue &rarr;</a>' +

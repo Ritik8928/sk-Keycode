@@ -14,8 +14,8 @@
     { id: 'enquiries', label: 'Admissions & Enquiries', sub: 'Review Join Us applications, generate receipts, and manage enquiries.' },
     { id: 'courses', label: 'Courses & Subjects', sub: 'Maintain published courses and curriculum subject categories.' },
     { id: 'notes', label: 'Notes & Lessons', sub: 'Publish, edit, or organize structured chapter notes.' },
-    { id: 'assignments', label: 'Assignments', sub: 'Create coursework assignments and send student notifications.' },
-    { id: 'announcements', label: 'Announcements', sub: 'Broadcast announcements and updates to student portals.' },
+    { id: 'assignments', label: 'Assignments', sub: 'Create coursework assignments and view status updates.' },
+    { id: 'announcements', label: 'Announcements', sub: 'Publish Global (all registered users) or Local (SK Classes students only) announcements & website recommendations.' },
     { id: 'users', label: 'Users & Roles', sub: 'Manage account permissions while keeping the primary Admin locked.' },
     { id: 'reports', label: 'CSV Reports', sub: 'Export verified student, registration, admission, and enquiry records.' },
     { id: 'settings', label: 'Settings & Health', sub: 'Institute portal details and live database connectivity status.' },
@@ -28,6 +28,57 @@
     if (s === 'REJECTED' || s === 'SUSPENDED') return 'adm-pill-danger';
     if (s === 'IN_PROGRESS') return 'adm-pill-info';
     return 'adm-pill-warn';
+  }
+
+  function isProtectedSuperAdmin(u) {
+    if (!u) return false;
+    var sid = String(u.studentId || '').trim();
+    var aid = String(u.adminUserId || '').trim();
+    var em = String(u.email || '').trim().toLowerCase();
+    return Boolean((u.role === 'ADMIN' && aid === 'AdminSK4679') || sid === 'AdminSK4679' || (u.role === 'ADMIN' && em === 'skclassess1@gmail.com'));
+  }
+
+  function paginateList(list, pageKey) {
+    var arr = Array.isArray(list) ? list : [];
+    var size = Math.max(1, Number(st.pageSize || 10));
+    var total = arr.length;
+    var totalPages = Math.max(1, Math.ceil(total / size));
+    var cur = Number((st.pages && st.pages[pageKey]) || 1);
+    if (cur < 1) cur = 1;
+    if (cur > totalPages) cur = totalPages;
+    if (st.pages) st.pages[pageKey] = cur;
+    var start = (cur - 1) * size;
+    return {
+      items: arr.slice(start, start + size),
+      page: cur,
+      total: total,
+      totalPages: totalPages,
+      startNum: total ? start + 1 : 0,
+      endNum: Math.min(total, start + size),
+      key: pageKey,
+    };
+  }
+
+  function renderPaginationHtml(pg) {
+    if (!pg || pg.total <= Number(st.pageSize || 10)) return '';
+    var btns = '';
+    for (var p = 1; p <= pg.totalPages; p++) {
+      if (pg.totalPages > 7 && Math.abs(p - pg.page) > 2 && p !== 1 && p !== pg.totalPages) {
+        if (p === 2 || p === pg.totalPages - 1) {
+          btns += '<span style="padding:0 4px;color:var(--text-secondary)">...</span>';
+        }
+        continue;
+      }
+      btns += '<button type="button" class="adm-page-btn' + (p === pg.page ? ' active' : '') + '" data-adm-page-key="' + e(pg.key) + '" data-adm-page-val="' + p + '">' + p + '</button>';
+    }
+    return '<div class="adm-pagination">' +
+      '<div class="adm-page-info">Showing ' + pg.startNum + '–' + pg.endNum + ' of ' + pg.total + '</div>' +
+      '<div class="adm-page-btns">' +
+        '<button type="button" class="adm-page-btn" data-adm-page-key="' + e(pg.key) + '" data-adm-page-val="' + (pg.page - 1) + '"' + (pg.page <= 1 ? ' disabled' : '') + '>Prev</button>' +
+        btns +
+        '<button type="button" class="adm-page-btn" data-adm-page-key="' + e(pg.key) + '" data-adm-page-val="' + (pg.page + 1) + '"' + (pg.page >= pg.totalPages ? ' disabled' : '') + '>Next</button>' +
+      '</div>' +
+    '</div>';
   }
 
   function getFilteredStudents() {
@@ -50,10 +101,11 @@
   }
 
   function renderStudentsRowsHtml(list) {
-    if (!list.length) {
+    var pg = paginateList(list, 'students');
+    if (!pg.items.length) {
       return '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:20px">No matching official students found.</td></tr>';
     }
-    return list.map(function (s) {
+    return pg.items.map(function (s) {
       var sid = s.officialStudentId || s.studentId;
       return '<tr>' +
         '<td style="font-family:var(--font-mono);font-weight:700">' + e(sid) + '</td>' +
@@ -72,12 +124,13 @@
   }
 
   function renderRegistrationsRowsHtml(regs) {
-    if (!regs.length) {
+    var pg = paginateList(regs, 'registrations');
+    if (!pg.items.length) {
       return '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:20px">No matching self-registrations found.</td></tr>';
     }
-    return regs.map(function (r) {
+    return pg.items.map(function (r) {
       return '<tr>' +
-        '<td style="font-family:var(--font-mono);font-weight:700">' + e(r.studentId) + '</td>' +
+        '<td style="font-family:var(--font-mono);font-weight:700">' + e(r.registrationId || r.studentId) + '</td>' +
         '<td>' + e(r.name) + '</td>' +
         '<td>' + e(r.email) + '</td>' +
         '<td>' + (r.isOfficialStudent ? '<span class="adm-pill-ok">' + e(r.officialStudentId) + '</span>' : '<span class="adm-pill-info">Personal ID</span>') + '</td>' +
@@ -95,10 +148,11 @@
 
   function renderLessonsRowsHtml(curSubj) {
     var topics = (curSubj && curSubj.topics) || [];
-    if (!topics.length) {
+    var pg = paginateList(topics, 'notes');
+    if (!pg.items.length) {
       return '<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);padding:20px">No lessons published for this subject yet.</td></tr>';
     }
-    return topics.map(function (t) {
+    return pg.items.map(function (t) {
       return '<tr>' +
         '<td style="font-family:var(--font-mono)">' + e(t.slug) + '</td>' +
         '<td>' + e(t.title) + '</td>' +
@@ -147,6 +201,7 @@
 
     if (st.section === 'students') {
       var list = getFilteredStudents();
+      var stuPg = paginateList(list, 'students');
       return headHtml +
         '<div class="adm-panel">' +
           '<h2 style="font-size:1rem;font-weight:700;margin-bottom:12px">Register New Official Student (SKS-####-YYYY)</h2>' +
@@ -162,31 +217,36 @@
             '<button type="submit" class="sk-submit-btn">Register Official Student</button>' +
           '</form>' +
           '<div class="adm-toolbar"><h3 style="font-size:0.98rem;font-weight:700">Official Students (<span id="adm-stu-count">' + list.length + '</span>)</h3>' +
-            '<input id="adm-stu-search" name="stuSearch" aria-label="Search official students" class="sk-input" style="max-width:260px" placeholder="Filter by ID, name or email..." value="' + e(st.stuSearch) + '" /></div>' +
+            '<div class="adm-toolbar-controls"><input id="adm-stu-search" name="stuSearch" aria-label="Search official students" class="sk-input adm-filter-input" placeholder="Filter by ID, name or email..." value="' + e(st.stuSearch) + '" /></div></div>' +
           '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Official ID</th><th>Name</th><th>Email</th><th>Course</th><th>Batch</th><th>Status</th><th>Actions</th></tr></thead><tbody id="adm-stu-tbody">' +
             renderStudentsRowsHtml(list) +
           '</tbody></table></div>' +
+          '<div id="adm-stu-pg">' + renderPaginationHtml(stuPg) + '</div>' +
         '</div>';
     }
 
     if (st.section === 'registrations') {
       var regs = getFilteredRegistrations();
+      var regPg = paginateList(regs, 'registrations');
       return headHtml +
         '<div class="adm-panel">' +
           '<div class="adm-toolbar" style="margin-top:0">' +
             '<h2 style="font-size:1rem;font-weight:700">Self-Registered Accounts (<span id="adm-reg-count">' + regs.length + '</span>)</h2>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-              '<input id="adm-reg-search" name="regSearch" aria-label="Search self registrations" class="sk-input" style="max-width:220px" placeholder="Search registrations..." value="' + e(st.regSearch) + '" />' +
-              '<select id="adm-reg-status" name="regStatus" aria-label="Filter registration status" class="sk-select" style="width:auto"><option value="">All Status</option><option value="ACTIVE"' + (st.regStatus === 'ACTIVE' ? ' selected' : '') + '>ACTIVE</option><option value="INACTIVE"' + (st.regStatus === 'INACTIVE' ? ' selected' : '') + '>INACTIVE</option><option value="SUSPENDED"' + (st.regStatus === 'SUSPENDED' ? ' selected' : '') + '>SUSPENDED</option></select>' +
+            '<div class="adm-toolbar-controls">' +
+              '<input id="adm-reg-search" name="regSearch" aria-label="Search self registrations" class="sk-input adm-filter-input" placeholder="Search registrations..." value="' + e(st.regSearch) + '" />' +
+              '<select id="adm-reg-status" name="regStatus" aria-label="Filter registration status" class="sk-select adm-filter-select"><option value="">All Status</option><option value="ACTIVE"' + (st.regStatus === 'ACTIVE' ? ' selected' : '') + '>ACTIVE</option><option value="INACTIVE"' + (st.regStatus === 'INACTIVE' ? ' selected' : '') + '>INACTIVE</option><option value="SUSPENDED"' + (st.regStatus === 'SUSPENDED' ? ' selected' : '') + '>SUSPENDED</option></select>' +
             '</div>' +
           '</div>' +
           '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Personal ID</th><th>Name</th><th>Email</th><th>Official?</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="adm-reg-tbody">' +
             renderRegistrationsRowsHtml(regs) +
           '</tbody></table></div>' +
+          '<div id="adm-reg-pg">' + renderPaginationHtml(regPg) + '</div>' +
         '</div>';
     }
 
     if (st.section === 'enquiries') {
+      var admPg = paginateList(st.admissions, 'admissions');
+      var enqPg = paginateList(st.enquiries, 'contact');
       return headHtml +
         '<div class="adm-panel">' +
           '<div class="adm-filter-tabs">' +
@@ -195,22 +255,22 @@
           '</div>' +
           (st.enqTab === 'admissions'
             ? ('<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>App ID</th><th>Applicant</th><th>Mobile</th><th>Course / Batch</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead><tbody>' +
-                (st.admissions.length
-                  ? st.admissions.map(function (a) {
+                (admPg.items.length
+                  ? admPg.items.map(function (a) {
                       var decided = a.status === 'APPROVED' || a.status === 'REJECTED';
-                      return '<tr><td style="font-family:var(--font-mono);font-weight:700">' + e(a.applicationId) + '</td><td>' + e(a.fullName || a.name) + '</td><td>' + e(a.mobile) + '</td><td>' + e(a.course) + ' (' + e(a.batchTiming) + ')</td><td><span class="' + pillClass(a.status) + '">' + e(a.status || 'IN_PROCESS') + '</span></td><td>' + e(global.SKApi.formatDateIN(a.createdAt)) + '</td>' +
+                      return '<tr><td style="font-family:var(--font-mono);font-weight:700">' + e(a.applicationId) + '</td><td>' + e(a.fullName || a.name) + '</td><td>' + e(a.mobile) + '</td><td>' + e(a.course) + ' (' + e(a.batchTiming) + ')</td><td><span class="' + pillClass(a.status) + '">' + e(a.status || 'IN_PROCESS') + '</span></td><td style="font-size:0.78rem">' + e(global.SKApi.formatDateTimeIN(a.submittedAt || a.createdAt)) + '</td>' +
                         '<td><div class="adm-row-actions"><button type="button" class="adm-mini-btn" data-adm-detail="' + e(a.applicationId) + '">Details</button><button type="button" class="adm-mini-btn" data-adm-pdf="' + e(a.applicationId) + '">PDF</button><button type="button" class="adm-mini-btn primary" data-adm-status="APPROVED" data-adm-id="' + e(a.applicationId) + '"' + (decided ? ' disabled' : '') + '>Approve</button><button type="button" class="adm-mini-btn danger" data-adm-status="REJECTED" data-adm-id="' + e(a.applicationId) + '"' + (decided ? ' disabled' : '') + '>Reject</button></div></td></tr>';
                     }).join('')
                   : '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:20px">No admission applications recorded.</td></tr>') +
-              '</tbody></table></div>')
+              '</tbody></table></div>' + renderPaginationHtml(admPg))
             : ('<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Name</th><th>Email / Phone</th><th>Subject &amp; Course</th><th>Status</th><th>Date</th><th>Action</th></tr></thead><tbody>' +
-                (st.enquiries.length
-                  ? st.enquiries.map(function (qItem) {
+                (enqPg.items.length
+                  ? enqPg.items.map(function (qItem) {
                       return '<tr><td><strong>' + e(qItem.name) + '</strong></td><td>' + e(qItem.email) + '<br/><small>' + e(qItem.phone) + '</small></td><td class="adm-cell-wrap">' + e(qItem.subject) + '<br/><small>' + e(qItem.course || '') + '</small></td><td><span class="' + pillClass(qItem.status) + '">' + e(qItem.status) + '</span></td><td>' + e(global.SKApi.formatDateIN(qItem.createdAt)) + '</td>' +
                         '<td><select aria-label="Enquiry status" class="sk-select" style="padding:5px 8px;font-size:0.78rem;width:auto" data-enq-status="' + e(qItem.id) + '"><option value="PENDING"' + (qItem.status === 'PENDING' ? ' selected' : '') + '>PENDING</option><option value="IN_PROGRESS"' + (qItem.status === 'IN_PROGRESS' ? ' selected' : '') + '>IN_PROGRESS</option><option value="RESOLVED"' + (qItem.status === 'RESOLVED' ? ' selected' : '') + '>RESOLVED</option></select></td></tr>';
                     }).join('')
                   : '<tr><td colspan="6" style="text-align:center;color:var(--text-secondary);padding:20px">No enquiries recorded.</td></tr>') +
-              '</tbody></table></div>')) +
+              '</tbody></table></div>' + renderPaginationHtml(enqPg))) +
         '</div>';
     }
 
@@ -237,7 +297,7 @@
             '<input id="adm-sj-name" aria-label="Subject Name" name="name" required class="sk-input" placeholder="Subject Name *" />' +
             '<input id="adm-sj-cat" aria-label="Subject Category" name="category" class="sk-input" value="Programming" placeholder="Category" />' +
             '<input id="adm-sj-desc" aria-label="Subject Summary" name="description" class="sk-input" placeholder="Subject summary" />' +
-            '<button type="submit" class="sk-submit-btn">Add Subject</button>' +
+            '<div class="adm-form-actions"><button type="submit" class="sk-submit-btn">Add Subject</button></div>' +
           '</form>' +
           '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Slug</th><th>Name</th><th>Category</th><th>Chapters</th><th>Action</th></tr></thead><tbody>' +
             st.subjects.map(function (s) {
@@ -263,11 +323,12 @@
             '<input id="adm-ls-read" aria-label="Estimated read time" name="readTime" class="sk-input" value="10 min read" placeholder="Read time" />' +
             '<textarea id="adm-ls-md" aria-label="Markdown Content" name="contentMarkdown" required rows="3" class="sk-textarea" style="grid-column:1/-1" placeholder="Markdown content..."></textarea>' +
             '<textarea id="adm-ls-code" aria-label="Code Snapshot" name="codeExample" rows="2" class="sk-textarea" style="grid-column:1/-1;font-family:var(--font-mono)" placeholder="Code example snapshot..."></textarea>' +
-            '<button type="submit" class="sk-submit-btn">Publish Lesson Note</button>' +
+            '<div class="adm-form-actions"><button type="submit" class="sk-submit-btn">Publish Lesson Note</button></div>' +
           '</form>' +
           '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Slug</th><th>Title</th><th>Difficulty</th><th>Actions</th></tr></thead><tbody id="adm-notes-tbody">' +
             renderLessonsRowsHtml(curSubj) +
           '</tbody></table></div>' +
+          '<div id="adm-notes-pg">' + renderPaginationHtml(paginateList((curSubj && curSubj.topics) || [], 'notes')) + '</div>' +
         '</div>';
     }
 
@@ -283,7 +344,7 @@
             '<input id="adm-asg-due" aria-label="Due Date" name="dueDate" type="date" class="sk-input" />' +
             '<input id="adm-asg-desc" aria-label="Short Description" name="description" required class="sk-input" placeholder="Short description *" />' +
             '<textarea id="adm-asg-inst" aria-label="Instructions" name="instructions" rows="2" class="sk-textarea" style="grid-column:1/-1" placeholder="Instructions & submission rubric..."></textarea>' +
-            '<button type="submit" class="sk-submit-btn">Publish Assignment &amp; Notify Students</button>' +
+            '<div class="adm-form-actions"><button type="submit" class="sk-submit-btn">Publish Assignment &amp; Notify Students</button></div>' +
           '</form>' +
           '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Title</th><th>Category</th><th>Difficulty</th><th>Max Marks</th><th>Action</th></tr></thead><tbody>' +
             (st.assignments.length
@@ -296,36 +357,104 @@
     }
 
     if (st.section === 'announcements') {
+      var annPg = paginateList(st.announcements, 'announcements');
       return headHtml +
         '<div class="adm-panel">' +
-          '<h2 style="font-size:1rem;font-weight:700;margin-bottom:10px">Broadcast Student Announcement</h2>' +
+          '<h2 style="font-size:1rem;font-weight:700;margin-bottom:10px">Publish Global / Local Announcement or Website Recommendation</h2>' +
           '<form id="adm-ann-form" class="adm-create-grid">' +
-            '<input id="adm-ann-title" aria-label="Announcement Title" name="title" required class="sk-input" placeholder="Announcement Title *" />' +
-            '<select id="adm-ann-pri" aria-label="Priority" name="priority" class="sk-select"><option value="NORMAL">NORMAL</option><option value="IMPORTANT">IMPORTANT</option><option value="URGENT">URGENT</option></select>' +
-            '<button type="submit" class="sk-submit-btn">Publish Announcement</button>' +
-            '<textarea id="adm-ann-msg" aria-label="Announcement Message" name="message" required rows="2" class="sk-textarea" style="grid-column:1/-1" placeholder="Announcement body..."></textarea>' +
+            '<div class="adm-ann-aud-grid" id="adm-ann-aud-cards">' +
+              '<label class="adm-aud-option active" id="adm-aud-opt-global">' +
+                '<input type="radio" name="audience" value="GLOBAL" checked />' +
+                '<div>' +
+                  '<div class="adm-aud-title">Global Announcement</div>' +
+                  '<div class="adm-aud-desc">Visible to all registered website users (general users, newly registered accounts, and SK Classes students). Use for website updates, recommendations, and public notices.</div>' +
+                '</div>' +
+              '</label>' +
+              '<label class="adm-aud-option" id="adm-aud-opt-local">' +
+                '<input type="radio" name="audience" value="LOCAL_STUDENTS" />' +
+                '<div>' +
+                  '<div class="adm-aud-title">Local Announcement — SK Classes Students Only</div>' +
+                  '<div class="adm-aud-desc">Visible exclusively to official registered SK Classes student accounts (SKS-####-YYYY). Hidden from general website users.</div>' +
+                '</div>' +
+              '</label>' +
+            '</div>' +
+            '<div class="adm-aud-preview" id="adm-ann-aud-preview">' +
+              '<strong>Audience Preview:</strong> This <span id="adm-pv-type">Admin Announcement</span> will be delivered to <strong>All Registered Website Users (Global — General Users + SK Classes Students)</strong>.' +
+            '</div>' +
+            '<input id="adm-ann-title" aria-label="Announcement Title" name="title" required minlength="3" maxlength="255" class="sk-input" placeholder="Title *" />' +
+            '<select id="adm-ann-type" aria-label="Notification Type" name="type" class="sk-select">' +
+              '<option value="ANNOUNCEMENT">Admin Announcement</option>' +
+              '<option value="WEBSITE_RECOMMENDATION">Website Recommendation</option>' +
+            '</select>' +
+            '<select id="adm-ann-pri" aria-label="Priority" name="priority" class="sk-select">' +
+              '<option value="NORMAL">NORMAL</option>' +
+              '<option value="IMPORTANT">IMPORTANT</option>' +
+              '<option value="URGENT">URGENT</option>' +
+            '</select>' +
+            '<textarea id="adm-ann-msg" aria-label="Announcement Message" name="message" required minlength="5" rows="2" class="sk-textarea" style="grid-column:1/-1" placeholder="Announcement or website recommendation details..."></textarea>' +
+            '<div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button type="submit" class="sk-submit-btn" style="max-width:260px">Publish to Selected Audience</button></div>' +
           '</form>' +
-          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Title</th><th>Priority</th><th>Message</th><th>Reads</th><th>Action</th></tr></thead><tbody>' +
-            (st.announcements.length
-              ? st.announcements.map(function (an) {
-                  return '<tr><td><strong>' + e(an.title) + '</strong></td><td><span class="' + pillClass(an.priority === 'URGENT' ? 'REJECTED' : 'IN_PROGRESS') + '">' + e(an.priority) + '</span></td><td class="adm-cell-wrap">' + e(an.message) + '</td><td>' + Number(an.readCount || 0) + '</td><td><button type="button" class="adm-mini-btn danger" data-del-ann="' + e(an.id) + '">Delete</button></td></tr>';
+          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Title</th><th>Type</th><th>Audience</th><th>Priority</th><th>Status</th><th>Reads</th><th>Published</th><th>Actions</th></tr></thead><tbody>' +
+            (annPg.items.length
+              ? annPg.items.map(function (an) {
+                  var isGlobal = an.audience === 'GLOBAL';
+                  var isRec = an.type === 'WEBSITE_RECOMMENDATION';
+                  var active = an.isActive !== false;
+                  return '<tr>' +
+                    '<td class="adm-cell-wrap"><strong>' + e(an.title) + '</strong><div style="font-size:0.78rem;color:var(--text-secondary);margin-top:2px">' + e(an.message) + '</div></td>' +
+                    '<td><span class="' + (isRec ? 'adm-pill-danger' : 'adm-pill-info') + '">' + (isRec ? 'Recommendation' : 'Announcement') + '</span></td>' +
+                    '<td><span class="' + (isGlobal ? 'adm-pill-ok' : 'adm-pill-warn') + '">' + (isGlobal ? 'Global Users' : 'SK Classes Students') + '</span></td>' +
+                    '<td><span class="' + pillClass(an.priority === 'URGENT' ? 'REJECTED' : 'IN_PROGRESS') + '">' + e(an.priority) + '</span></td>' +
+                    '<td><span class="' + (active ? 'adm-pill-ok' : 'adm-pill-danger') + '">' + (active ? 'Active' : 'Inactive') + '</span></td>' +
+                    '<td>' + Number(an.readCount || 0) + '</td>' +
+                    '<td style="font-size:0.77rem">' +
+                      '<div>' + e(global.SKApi.formatDateTimeIN(an.createdAt)) + '</div>' +
+                      (an.updatedAt && an.updatedAt !== an.createdAt ? '<div style="font-size:0.7rem;color:var(--text-secondary)">Updated: ' + e(global.SKApi.formatDateTimeIN(an.updatedAt)) + '</div>' : '') +
+                    '</td>' +
+                    '<td><div class="adm-row-actions">' +
+                      '<button type="button" class="adm-mini-btn primary" data-edit-ann="' + e(an.id) + '">Edit</button>' +
+                      '<button type="button" class="adm-mini-btn" data-toggle-ann="' + e(an.id) + '" data-next-active="' + (active ? '0' : '1') + '">' + (active ? 'Deactivate' : 'Activate') + '</button>' +
+                      '<button type="button" class="adm-mini-btn danger" data-del-ann="' + e(an.id) + '">Delete</button>' +
+                    '</div></td>' +
+                  '</tr>';
                 }).join('')
-              : '<tr><td colspan="5" style="text-align:center;color:var(--text-secondary);padding:20px">No announcements published yet.</td></tr>') +
+              : '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:20px">No announcements published yet.</td></tr>') +
           '</tbody></table></div>' +
+          renderPaginationHtml(annPg) +
         '</div>';
     }
 
     if (st.section === 'users') {
+      var curAdmin = global.SKAuth.getState().user;
+      var curAdminId = curAdmin ? curAdmin.id : '';
+      var usersPg = paginateList(st.allUsers, 'users');
       return headHtml +
         '<div class="adm-panel">' +
-          '<h2 style="font-size:1rem;font-weight:700;margin-bottom:10px">All Users &amp; Role Management (' + st.allUsers.length + ')</h2>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">' +
+            '<div><h2 style="font-size:1rem;font-weight:700">All Users &amp; Role Management (' + st.allUsers.length + ')</h2>' +
+            '<p style="font-size:0.8rem;color:var(--text-secondary);margin-top:2px">Granting or revoking Administrator access requires explicit confirmation and 6-digit Email OTP verification sent to the target user.</p></div>' +
+          '</div>' +
           '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Role Control</th></tr></thead><tbody>' +
-            st.allUsers.map(function (u) {
-              var locked = u.role === 'ADMIN' && Boolean(u.adminUserId);
-              return '<tr><td style="font-family:var(--font-mono)">' + e(u.officialStudentId || u.studentId) + '</td><td>' + e(u.name) + '</td><td>' + e(u.email) + '</td><td><span class="' + (u.role === 'ADMIN' ? 'adm-pill-warn' : 'adm-pill-info') + '">' + e(u.role) + '</span></td><td><span class="' + pillClass(u.status) + '">' + e(u.status) + '</span></td>' +
-                '<td>' + (locked ? '<span style="font-size:0.75rem;color:var(--text-secondary)">Locked Admin ID</span>' : '<button type="button" class="adm-mini-btn primary" data-toggle-role="' + e(u.id) + '" data-next-role="' + (u.role === 'ADMIN' ? 'STUDENT' : 'ADMIN') + '">' + (u.role === 'ADMIN' ? 'Demote to Student' : 'Grant Admin') + '</button>') + '</td></tr>';
-            }).join('') +
+            (usersPg.items.length
+              ? usersPg.items.map(function (u) {
+                  var isProtected = isProtectedSuperAdmin(u);
+                  var isSelf = curAdminId && u.id === curAdminId;
+                  var ctrlHtml = '';
+                  if (isProtected) {
+                    ctrlHtml = '<span class="adm-pill-info" title="Primary Super Admin (Protected)">Super Admin (Protected)</span>';
+                  } else if (u.role === 'ADMIN') {
+                    ctrlHtml = isSelf
+                      ? '<span style="font-size:0.76rem;color:var(--text-secondary)">Current Admin Session</span>'
+                      : '<button type="button" class="adm-mini-btn danger" data-role-action="REVOKE_ADMIN" data-role-uid="' + e(u.id) + '">Remove Admin</button>';
+                  } else {
+                    ctrlHtml = '<button type="button" class="adm-mini-btn primary" data-role-action="GRANT_ADMIN" data-role-uid="' + e(u.id) + '">Grant Admin</button>';
+                  }
+                  return '<tr><td style="font-family:var(--font-mono)">' + e(u.officialStudentId || u.studentId) + '</td><td>' + e(u.name) + '</td><td>' + e(u.email) + '</td><td><span class="' + (u.role === 'ADMIN' ? 'adm-pill-warn' : 'adm-pill-info') + '">' + e(u.role) + '</span></td><td><span class="' + pillClass(u.status) + '">' + e(u.status) + '</span></td>' +
+                    '<td>' + ctrlHtml + '</td></tr>';
+                }).join('')
+              : '<tr><td colspan="6" style="text-align:center;color:var(--text-secondary);padding:20px">No user records available.</td></tr>') +
           '</tbody></table></div>' +
+          renderPaginationHtml(usersPg) +
         '</div>';
     }
 
@@ -402,7 +531,7 @@
 
     if (!layoutMounted) {
       root.innerHTML =
-        '<div class="adm-layout">' +
+        '<div class="adm-layout adm-shell">' +
           '<aside class="adm-sidebar">' +
             '<div class="adm-side-brand">' +
               '<img src="/logo.svg" alt="SK" width="28" height="28" />' +
@@ -627,11 +756,15 @@
     if (stuSearch) {
       stuSearch.oninput = function () {
         st.stuSearch = stuSearch.value;
+        st.pages.students = 1;
         var filtered = getFilteredStudents();
         var tb = document.getElementById('adm-stu-tbody');
         var cnt = document.getElementById('adm-stu-count');
+        var pgEl = document.getElementById('adm-stu-pg');
         if (tb) tb.innerHTML = renderStudentsRowsHtml(filtered);
         if (cnt) cnt.textContent = String(filtered.length);
+        if (pgEl) pgEl.innerHTML = renderPaginationHtml(paginateList(filtered, 'students'));
+        bindPaginationButtons();
         bindRowActionDelegation();
       };
     }
@@ -639,11 +772,15 @@
     var regSearch = document.getElementById('adm-reg-search');
     var regStatus = document.getElementById('adm-reg-status');
     var updateRegsTable = function () {
+      st.pages.registrations = 1;
       var filtered = getFilteredRegistrations();
       var tb = document.getElementById('adm-reg-tbody');
       var cnt = document.getElementById('adm-reg-count');
+      var pgEl = document.getElementById('adm-reg-pg');
       if (tb) tb.innerHTML = renderRegistrationsRowsHtml(filtered);
       if (cnt) cnt.textContent = String(filtered.length);
+      if (pgEl) pgEl.innerHTML = renderPaginationHtml(paginateList(filtered, 'registrations'));
+      bindPaginationButtons();
       bindRowActionDelegation();
     };
     if (regSearch) {
@@ -697,6 +834,10 @@
             '<div><strong>Email:</strong> ' + e(rec.email) + '</div>' +
             '<div><strong>Course:</strong> ' + e(rec.course) + '</div>' +
             '<div><strong>Batch:</strong> ' + e(rec.batchTiming) + '</div>' +
+            '<div><strong>Status:</strong> <span class="' + pillClass(rec.status) + '">' + e(rec.status || 'IN_PROCESS') + '</span></div>' +
+            '<div><strong>Submitted:</strong> ' + e(global.SKApi.formatDateTimeIN(rec.submittedAt || rec.createdAt)) + '</div>' +
+            (rec.decidedAt ? '<div><strong>Decided At:</strong> ' + e(global.SKApi.formatDateTimeIN(rec.decidedAt)) + '</div>' : '') +
+            (rec.decidedBy ? '<div><strong>Reviewed By:</strong> ' + e(rec.decidedBy) + '</div>' : '') +
             '<div style="grid-column:1/-1"><strong>Address:</strong> ' + e([rec.address, rec.city, rec.state, rec.pincode].filter(Boolean).join(', ')) + '</div>' +
           '</div>' +
           '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px"><button type="button" class="adm-mini-btn" id="adm-modal-x">Close</button></div>'
@@ -798,33 +939,140 @@
     bindCreateDelete('adm-asg-form', '/api/notes/admin/assignments', 'data-del-asg', '/api/notes/admin/assignments/', 'Assignment published!');
     bindCreateDelete('adm-ann-form', '/api/auth/admin/announcements', 'data-del-ann', '/api/auth/admin/announcements/', 'Announcement published!');
 
-    var subjSel = document.getElementById('adm-note-subj-sel');
-    if (subjSel) {
-      subjSel.onchange = function () {
-        st.selectedSubjectSlug = subjSel.value;
-        var curSubj = st.subjects.find(function (s) { return s.slug === st.selectedSubjectSlug; }) || st.subjects[0];
-        var tb = document.getElementById('adm-notes-tbody');
-        if (tb) tb.innerHTML = renderLessonsRowsHtml(curSubj);
-        bindRowActionDelegation();
-      };
-    }
+    var annAudRadios = document.querySelectorAll('#adm-ann-form input[name="audience"]');
+    var annTypeSel = document.getElementById('adm-ann-type');
+    var updateAnnAudiencePreview = function () {
+      var checked = document.querySelector('#adm-ann-form input[name="audience"]:checked');
+      var audVal = checked ? checked.value : 'GLOBAL';
+      var optG = document.getElementById('adm-aud-opt-global');
+      var optL = document.getElementById('adm-aud-opt-local');
+      if (optG) optG.classList.toggle('active', audVal === 'GLOBAL');
+      if (optL) optL.classList.toggle('active', audVal !== 'GLOBAL');
+      var pv = document.getElementById('adm-ann-aud-preview');
+      if (pv) {
+        var typeText = annTypeSel && annTypeSel.value === 'WEBSITE_RECOMMENDATION' ? 'Website Recommendation' : 'Admin Announcement';
+        pv.className = 'adm-aud-preview' + (audVal === 'LOCAL_STUDENTS' ? ' local' : '');
+        pv.innerHTML = audVal === 'GLOBAL'
+          ? '<strong>Audience Preview:</strong> This <span>' + e(typeText) + '</span> will be visible to <strong>All Registered Website Users (Global — General Users + Newly Registered Accounts + SK Classes Students)</strong>.'
+          : '<strong>Audience Preview:</strong> This <span>' + e(typeText) + '</span> will be visible <strong>EXCLUSIVELY to Official SK Classes Students (SKS-####-YYYY)</strong>. General website users will NOT see it.';
+      }
+    };
+    annAudRadios.forEach(function (r) { r.onchange = updateAnnAudiencePreview; });
+    if (annTypeSel) annTypeSel.onchange = updateAnnAudiencePreview;
 
-    document.querySelectorAll('[data-toggle-role]').forEach(function (btn) {
+    document.querySelectorAll('[data-toggle-ann]').forEach(function (btn) {
       btn.onclick = async function () {
-        var uid = btn.getAttribute('data-toggle-role');
-        var nextRole = btn.getAttribute('data-next-role');
+        var id = btn.getAttribute('data-toggle-ann');
+        var nextActive = btn.getAttribute('data-next-active') === '1';
         btn.disabled = true;
         try {
-          await global.SKApi.apiFetch('/api/auth/admin/students/' + encodeURIComponent(uid), {
+          await global.SKApi.apiFetch('/api/auth/admin/announcements/' + encodeURIComponent(id), {
             method: 'PATCH',
-            body: JSON.stringify({ role: nextRole }),
+            body: JSON.stringify({ isActive: nextActive }),
           });
-          global.SKToast.success('User role updated to ' + nextRole);
+          global.SKToast.success(nextActive ? 'Announcement activated.' : 'Announcement deactivated.');
+          global.SKNotifications.refresh({ force: true });
           await core.refreshAll();
           renderContentOnly();
         } catch (err) {
           btn.disabled = false;
-          global.SKToast.error(err && err.message ? err.message : 'Role update failed.');
+          global.SKToast.error(err && err.message ? err.message : 'Status update failed.');
+        }
+      };
+    });
+
+    document.querySelectorAll('[data-edit-ann]').forEach(function (btn) {
+      btn.onclick = function () {
+        var id = btn.getAttribute('data-edit-ann');
+        var an = st.announcements.find(function (x) { return x.id === id; });
+        if (!an) return;
+        var curAud = an.audience === 'GLOBAL' ? 'GLOBAL' : 'LOCAL_STUDENTS';
+        var curType = an.type === 'WEBSITE_RECOMMENDATION' ? 'WEBSITE_RECOMMENDATION' : 'ANNOUNCEMENT';
+        var curActive = an.isActive !== false;
+        core.openAdminModal(
+          '<div class="sk-modal-head">' +
+            '<div><span class="sk-modal-tag">EDIT NOTIFICATION</span><h3 class="sk-modal-title">Edit Announcement / Recommendation</h3></div>' +
+            '<button type="button" class="sk-notif-close-x" id="adm-edit-ann-close" aria-label="Close">&times;</button>' +
+          '</div>' +
+          '<form id="adm-modal-ann-form" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">' +
+            '<input aria-label="Title" name="title" required minlength="3" maxlength="255" class="sk-input" style="grid-column:1/-1" value="' + e(an.title) + '" placeholder="Title" />' +
+            '<select aria-label="Audience" name="audience" class="sk-select">' +
+              '<option value="GLOBAL"' + (curAud === 'GLOBAL' ? ' selected' : '') + '>Global (All Registered Users)</option>' +
+              '<option value="LOCAL_STUDENTS"' + (curAud === 'LOCAL_STUDENTS' ? ' selected' : '') + '>Local (SK Classes Students Only)</option>' +
+            '</select>' +
+            '<select aria-label="Type" name="type" class="sk-select">' +
+              '<option value="ANNOUNCEMENT"' + (curType === 'ANNOUNCEMENT' ? ' selected' : '') + '>Admin Announcement</option>' +
+              '<option value="WEBSITE_RECOMMENDATION"' + (curType === 'WEBSITE_RECOMMENDATION' ? ' selected' : '') + '>Website Recommendation</option>' +
+            '</select>' +
+            '<select aria-label="Priority" name="priority" class="sk-select">' +
+              '<option value="NORMAL"' + (an.priority === 'NORMAL' ? ' selected' : '') + '>NORMAL</option>' +
+              '<option value="IMPORTANT"' + (an.priority === 'IMPORTANT' ? ' selected' : '') + '>IMPORTANT</option>' +
+              '<option value="URGENT"' + (an.priority === 'URGENT' ? ' selected' : '') + '>URGENT</option>' +
+            '</select>' +
+            '<label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:600;padding:0 4px">' +
+              '<input type="checkbox" name="isActive"' + (curActive ? ' checked' : '') + ' /> Active (Visible in Bell)' +
+            '</label>' +
+            '<textarea aria-label="Message" name="message" required minlength="5" rows="4" class="sk-textarea" style="grid-column:1/-1">' + e(an.message) + '</textarea>' +
+            '<div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px">' +
+              '<button type="button" class="adm-mini-btn" id="adm-edit-ann-cancel">Cancel</button>' +
+              '<button type="submit" class="sk-submit-btn">Save Changes</button>' +
+            '</div>' +
+          '</form>'
+        );
+        document.getElementById('adm-edit-ann-close').onclick = function () { core.openAdminModal(''); };
+        document.getElementById('adm-edit-ann-cancel').onclick = function () { core.openAdminModal(''); };
+        document.getElementById('adm-modal-ann-form').onsubmit = async function (ev) {
+          ev.preventDefault();
+          var f = ev.target;
+          var payload = {
+            title: f.title.value.trim(),
+            audience: f.audience.value,
+            type: f.type.value,
+            priority: f.priority.value,
+            isActive: Boolean(f.isActive.checked),
+            message: f.message.value.trim(),
+          };
+          try {
+            await global.SKApi.apiFetch('/api/auth/admin/announcements/' + encodeURIComponent(id), {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            });
+            core.openAdminModal('');
+            global.SKToast.success('Announcement updated!');
+            global.SKNotifications.refresh({ force: true });
+            await core.refreshAll();
+            renderContentOnly();
+          } catch (err) {
+            global.SKToast.error(err && err.message ? err.message : 'Update failed.');
+          }
+        };
+      };
+    });
+
+    var subjSel = document.getElementById('adm-note-subj-sel');
+    if (subjSel) {
+      subjSel.onchange = function () {
+        st.selectedSubjectSlug = subjSel.value;
+        st.pages.notes = 1;
+        var curSubj = st.subjects.find(function (s) { return s.slug === st.selectedSubjectSlug; }) || st.subjects[0];
+        var tb = document.getElementById('adm-notes-tbody');
+        var pgEl = document.getElementById('adm-notes-pg');
+        if (tb) tb.innerHTML = renderLessonsRowsHtml(curSubj);
+        if (pgEl) pgEl.innerHTML = renderPaginationHtml(paginateList((curSubj && curSubj.topics) || [], 'notes'));
+        bindPaginationButtons();
+        bindRowActionDelegation();
+      };
+    }
+
+    bindPaginationButtons();
+
+    document.querySelectorAll('[data-role-action]').forEach(function (btn) {
+      btn.onclick = function () {
+        var uid = btn.getAttribute('data-role-uid');
+        var action = btn.getAttribute('data-role-action');
+        var target = st.allUsers.find(function (u) { return u.id === uid; });
+        if (target && action) {
+          openRoleOtpModal(target, action);
         }
       };
     });
@@ -877,6 +1125,211 @@
     }
 
     bindRowActionDelegation();
+  }
+
+  function bindPaginationButtons() {
+    document.querySelectorAll('[data-adm-page-key]').forEach(function (btn) {
+      btn.onclick = function () {
+        if (btn.disabled) return;
+        var key = btn.getAttribute('data-adm-page-key');
+        var val = Number(btn.getAttribute('data-adm-page-val') || 1);
+        if (key && st.pages) {
+          st.pages[key] = val;
+          renderContentOnly();
+        }
+      };
+    });
+  }
+
+  function openRoleOtpModal(targetUser, action) {
+    var isGrant = action === 'GRANT_ADMIN';
+    var modalState = {
+      step: 'confirm',
+      maskedEmail: targetUser.email,
+      errorMsg: '',
+      loading: false,
+      cooldown: 0,
+      timer: null,
+    };
+
+    function cleanupTimer() {
+      if (modalState.timer) {
+        global.clearInterval(modalState.timer);
+        modalState.timer = null;
+      }
+    }
+
+    function startResendCooldown() {
+      cleanupTimer();
+      modalState.cooldown = 30;
+      modalState.timer = global.setInterval(function () {
+        modalState.cooldown -= 1;
+        var rbtn = document.getElementById('adm-role-resend-btn');
+        if (!rbtn) {
+          if (modalState.cooldown <= 0) cleanupTimer();
+          return;
+        }
+        if (modalState.cooldown <= 0) {
+          cleanupTimer();
+          rbtn.disabled = modalState.loading;
+          rbtn.textContent = 'Resend OTP';
+        } else {
+          rbtn.disabled = true;
+          rbtn.textContent = 'Resend OTP in ' + modalState.cooldown + 's';
+        }
+      }, 1000);
+    }
+
+    function renderRoleModal() {
+      var title = isGrant ? 'Confirm Administrator Role Assignment' : 'Confirm Administrator Role Removal';
+      var warnClass = isGrant ? 'adm-warning-box' : 'adm-warning-box danger';
+      var warnText = isGrant
+        ? 'You are about to grant full SK KeyCode Administrator privileges to ' + e(targetUser.name) + ' (' + e(targetUser.officialStudentId || targetUser.studentId) + '). Administrators can manage all student accounts, admissions, enquiries, notes, announcements, CSV exports, and role permissions.'
+        : 'You are about to revoke Administrator privileges from ' + e(targetUser.name) + ' (' + e(targetUser.officialStudentId || targetUser.studentId) + '). All active admin sessions and tokens for this account will be revoked immediately, reverting the user to STUDENT access.';
+
+      if (modalState.step === 'confirm') {
+        core.openAdminModal(
+          '<div class="sk-modal-head">' +
+            '<div><span class="sk-modal-tag">' + (isGrant ? 'GRANT ADMIN' : 'REMOVE ADMIN') + '</span>' +
+            '<h3 class="sk-modal-title">' + e(title) + '</h3></div>' +
+            '<button type="button" class="sk-notif-close-x" id="adm-role-close" aria-label="Close">&times;</button>' +
+          '</div>' +
+          '<div class="' + warnClass + '">' + warnText + '</div>' +
+          '<p style="font-size:0.83rem;color:var(--text-secondary);margin-bottom:10px">A single-use 6-digit OTP will be sent via Brevo to <strong>' + e(targetUser.email) + '</strong>. No role change occurs until OTP verification succeeds.</p>' +
+          '<label style="display:flex;align-items:flex-start;gap:8px;font-size:0.83rem;margin:10px 0;cursor:pointer">' +
+            '<input type="checkbox" id="adm-role-ack" style="margin-top:3px" />' +
+            '<span>I confirm this permission change and authorize sending the security verification OTP.</span>' +
+          '</label>' +
+          (modalState.errorMsg ? '<div class="adm-otp-error">' + e(modalState.errorMsg) + '</div>' : '') +
+          '<div class="sk-modal-footer">' +
+            '<button type="button" class="adm-mini-btn" id="adm-role-cancel">Cancel</button>' +
+            '<button type="button" class="adm-mini-btn ' + (isGrant ? 'primary' : 'danger') + '" id="adm-role-send-otp"' + (modalState.loading ? ' disabled' : '') + '>' + (modalState.loading ? 'Sending OTP...' : 'Send Verification OTP') + '</button>' +
+          '</div>'
+        );
+
+        var closeFn = function () { cleanupTimer(); core.openAdminModal(''); };
+        document.getElementById('adm-role-close').onclick = closeFn;
+        document.getElementById('adm-role-cancel').onclick = closeFn;
+        document.getElementById('adm-role-send-otp').onclick = async function () {
+          if (modalState.loading) return;
+          var ack = document.getElementById('adm-role-ack');
+          if (!ack || !ack.checked) {
+            modalState.errorMsg = 'Please check the confirmation acknowledgement box before sending the OTP.';
+            renderRoleModal();
+            return;
+          }
+          modalState.loading = true;
+          modalState.errorMsg = '';
+          renderRoleModal();
+          try {
+            var res = await global.SKApi.apiFetch('/api/auth/admin/users/' + encodeURIComponent(targetUser.id) + '/role/request-otp', {
+              method: 'POST',
+              body: JSON.stringify({ action: action, confirmed: true }),
+            });
+            if (!res || !res.sent || !res.emailSent) {
+              throw new Error((res && (res.error || res.emailNotice)) || 'Brevo email delivery failed. Role change aborted.');
+            }
+            modalState.maskedEmail = res.maskedEmail || targetUser.email;
+            modalState.step = 'otp';
+            modalState.errorMsg = '';
+            startResendCooldown();
+            global.SKToast.success('Verification OTP sent to ' + modalState.maskedEmail);
+          } catch (err) {
+            modalState.errorMsg = err && err.message ? err.message : 'Failed to send role verification OTP.';
+            global.SKToast.error(modalState.errorMsg);
+          } finally {
+            modalState.loading = false;
+            renderRoleModal();
+          }
+        };
+        return;
+      }
+
+      core.openAdminModal(
+        '<div class="sk-modal-head">' +
+          '<div><span class="sk-modal-tag">EMAIL OTP VERIFICATION</span>' +
+          '<h3 class="sk-modal-title">' + (isGrant ? 'Verify &amp; Grant Admin' : 'Verify &amp; Remove Admin') + '</h3></div>' +
+          '<button type="button" class="sk-notif-close-x" id="adm-role-close" aria-label="Close">&times;</button>' +
+        '</div>' +
+        '<p style="font-size:0.84rem;color:var(--text-secondary);margin-bottom:12px">Enter the 6-digit single-use OTP sent via Brevo to <strong>' + e(modalState.maskedEmail) + '</strong> (expires in 10 minutes).</p>' +
+        '<form id="adm-role-otp-form" style="display:flex;flex-direction:column;gap:10px">' +
+          '<input id="adm-role-otp-input" class="sk-input" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit OTP" style="text-align:center;font-family:var(--font-mono);font-size:1.15rem;letter-spacing:0.35em;font-weight:700" />' +
+          (modalState.errorMsg ? '<div class="adm-otp-error">' + e(modalState.errorMsg) + '</div>' : '') +
+          '<div class="sk-modal-footer" style="justify-content:space-between;margin-top:6px">' +
+            '<button type="button" class="adm-mini-btn" id="adm-role-resend-btn"' + (modalState.cooldown > 0 || modalState.loading ? ' disabled' : '') + '>' + (modalState.cooldown > 0 ? 'Resend OTP in ' + modalState.cooldown + 's' : 'Resend OTP') + '</button>' +
+            '<div style="display:flex;gap:8px">' +
+              '<button type="button" class="adm-mini-btn" id="adm-role-cancel">Cancel</button>' +
+              '<button type="submit" class="adm-mini-btn ' + (isGrant ? 'primary' : 'danger') + '"' + (modalState.loading ? ' disabled' : '') + '>' + (modalState.loading ? 'Verifying...' : (isGrant ? 'Verify & Grant Admin' : 'Verify & Remove Admin')) + '</button>' +
+            '</div>' +
+          '</div>' +
+        '</form>'
+      );
+
+      var closeVerify = function () { cleanupTimer(); core.openAdminModal(''); };
+      document.getElementById('adm-role-close').onclick = closeVerify;
+      document.getElementById('adm-role-cancel').onclick = closeVerify;
+
+      var otpInp = document.getElementById('adm-role-otp-input');
+      if (otpInp) {
+        otpInp.oninput = function () { otpInp.value = otpInp.value.replace(/\D/g, '').slice(0, 6); };
+        otpInp.focus();
+      }
+
+      document.getElementById('adm-role-resend-btn').onclick = async function () {
+        if (modalState.loading || modalState.cooldown > 0) return;
+        modalState.loading = true;
+        modalState.errorMsg = '';
+        renderRoleModal();
+        try {
+          var res = await global.SKApi.apiFetch('/api/auth/admin/users/' + encodeURIComponent(targetUser.id) + '/role/request-otp', {
+            method: 'POST',
+            body: JSON.stringify({ action: action, confirmed: true }),
+          });
+          if (!res || !res.sent || !res.emailSent) {
+            throw new Error((res && (res.error || res.emailNotice)) || 'Brevo email delivery failed.');
+          }
+          startResendCooldown();
+          global.SKToast.success('Fresh verification OTP sent to ' + modalState.maskedEmail);
+        } catch (err) {
+          modalState.errorMsg = err && err.message ? err.message : 'Failed to resend OTP.';
+          global.SKToast.error(modalState.errorMsg);
+        } finally {
+          modalState.loading = false;
+          renderRoleModal();
+        }
+      };
+
+      document.getElementById('adm-role-otp-form').onsubmit = async function (ev) {
+        ev.preventDefault();
+        if (modalState.loading) return;
+        var otpVal = (document.getElementById('adm-role-otp-input').value || '').trim();
+        if (!/^\d{6}$/.test(otpVal)) {
+          modalState.errorMsg = 'Please enter the exact 6-digit numeric OTP.';
+          renderRoleModal();
+          return;
+        }
+        modalState.loading = true;
+        modalState.errorMsg = '';
+        renderRoleModal();
+        try {
+          var res = await global.SKApi.apiFetch('/api/auth/admin/users/' + encodeURIComponent(targetUser.id) + '/role/verify-otp', {
+            method: 'POST',
+            body: JSON.stringify({ action: action, otp: otpVal }),
+          });
+          cleanupTimer();
+          core.openAdminModal('');
+          global.SKToast.success((res && res.message) || 'Role updated successfully.');
+          await core.refreshAll();
+          renderContentOnly();
+        } catch (err) {
+          modalState.errorMsg = err && err.message ? err.message : 'OTP verification failed.';
+          modalState.loading = false;
+          renderRoleModal();
+        }
+      };
+    }
+
+    renderRoleModal();
   }
 
   document.addEventListener('DOMContentLoaded', async function () {

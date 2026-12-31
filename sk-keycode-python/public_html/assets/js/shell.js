@@ -18,17 +18,18 @@
 
   var NOTIF_STORAGE_GUEST = 'sk_chat_session_guest';
   var TYPING_TIMER = null;
+  var WIDGET_RENDER_SEQ = 0;
+  var LAST_AUTH_USER_KEY = '';
+  var LAST_FAILED_WIDGET_PROMPT = '';
 
   var state = {
     mobileOpen: false,
     notifOpen: false,
     selectedNotif: null,
-    cmdOpen: false,
-    cmdQuery: '',
-    cmdTopics: [],
     chatOpen: false,
     chatSending: false,
     chatSessionId: '',
+    chatHistoryLoadedFor: '',
     chatMessages: [
       {
         role: 'assistant',
@@ -59,11 +60,16 @@
 
   function getNotifCategory(type) {
     var t = String(type || '').toUpperCase();
-    if (t === 'ASSIGNMENT') return 'ASSIGNMENT';
-    if (t === 'ANNOUNCEMENT') return 'ANNOUNCEMENT';
-    if (t === 'ENQUIRY') return 'ENQUIRY';
-    if (t === 'ADMISSION' || t === 'ADMISSION_STATUS') return 'APPLICATION';
-    return 'NOTICE';
+    if (t === 'WEBSITE_RECOMMENDATION' || t === 'RECOMMENDATION') return 'Recommendation';
+    if (t === 'ANNOUNCEMENT') return 'Announcement';
+    return 'Announcement';
+  }
+
+  function getNotifAudienceLabel(audience) {
+    var a = String(audience || '').toUpperCase();
+    if (a === 'GLOBAL') return 'Global';
+    if (a === 'LOCAL_STUDENTS' || a === 'ALL_STUDENTS') return 'SK Classes Students';
+    return '';
   }
 
   function buildSocialSvgs() {
@@ -136,37 +142,45 @@
       );
     }).join('');
 
-    var actionsHtml = '';
+    var rightHtml = '';
+    var onAdminPage = currentPath().indexOf('/admin') === 0;
     if (!isAdmin) {
-      actionsHtml += '<a href="/admission" class="sk-join-btn">' + icon('graduation', 15) + ' Join Us</a>';
+      rightHtml += '<a href="/admission" class="sk-join-btn sk-desktop-join-btn">' + icon('graduation', 15) + ' Join Us</a>';
     }
-    actionsHtml += '<button type="button" class="sk-search-trigger" data-sk-cmd-open="1" title="Quick search (Ctrl+K)">' +
-      icon('search', 14) + '<span class="sk-search-kbd">Ctrl+K</span></button>';
 
-    if (user) {
-      var targetPortal = isAdmin ? '/admin' : '/portfolio/' + encodeURIComponent(user.studentId || '');
-      actionsHtml +=
+    if (!(isAdmin && onAdminPage)) {
+      rightHtml +=
         '<div class="sk-notif-wrap" id="sk-notif-wrap">' +
           '<button type="button" class="sk-notif-btn" id="sk-notif-toggle" aria-label="Notifications" title="Notifications">' +
             icon('bell', 17) +
-            (notifState.unreadCount > 0
+            (user && notifState.unreadCount > 0
               ? '<span class="sk-notif-badge">' + (notifState.unreadCount > 99 ? '99+' : notifState.unreadCount) + '</span>'
               : '') +
           '</button>' +
-          (state.notifOpen ? renderNotifDropdownHtml(notifState) : '') +
-        '</div>' +
-        '<a href="' + targetPortal + '" class="sk-user-pill" title="Open Portal">' +
-          icon(isAdmin ? 'shield' : 'user', 15) +
-          '<span class="sk-user-role-tag">' + (isAdmin ? 'Admin' : e(user.studentId)) + '</span>' +
-          '<span>' + e((user.name || '').split(' ')[0] || 'User') + '</span>' +
-        '</a>' +
-        '<button type="button" class="sk-logout-btn" id="sk-logout-desktop" title="Sign Out" aria-label="Sign Out"' +
-          (auth.isLoggingOut ? ' disabled' : '') + '>' +
-          icon(auth.isLoggingOut ? 'loader' : 'logout', 15, auth.isLoggingOut ? 'sk-spin' : '') +
-          '<span>' + (auth.isLoggingOut ? 'Signing out...' : 'Logout') + '</span>' +
-        '</button>';
+          (state.notifOpen ? renderNotifDropdownHtml(notifState, user) : '') +
+        '</div>';
+    }
+
+    if (user) {
+      var targetPortal = isAdmin ? '/admin' : '/portfolio/' + encodeURIComponent(user.studentId || '');
+      rightHtml +=
+        '<div class="sk-nav-auth-group">' +
+          '<a href="' + targetPortal + '" class="sk-user-pill" title="Open Portal">' +
+            icon(isAdmin ? 'shield' : 'user', 15) +
+            '<span class="sk-user-role-tag">' + (isAdmin ? 'Admin' : e(user.studentId)) + '</span>' +
+            '<span>' + e((user.name || '').split(' ')[0] || 'User') + '</span>' +
+          '</a>' +
+          '<button type="button" class="sk-logout-btn" id="sk-logout-desktop" title="Sign Out" aria-label="Sign Out"' +
+            (auth.isLoggingOut ? ' disabled' : '') + '>' +
+            icon(auth.isLoggingOut ? 'loader' : 'logout', 15, auth.isLoggingOut ? 'sk-spin' : '') +
+            '<span>' + (auth.isLoggingOut ? 'Signing out...' : 'Logout') + '</span>' +
+          '</button>' +
+        '</div>';
     } else {
-      actionsHtml += '<a href="/auth/login" class="sk-login-btn">' + icon('login', 15) + ' Login</a>';
+      rightHtml +=
+        '<div class="sk-nav-auth-group">' +
+          '<a href="/auth/login" class="sk-login-btn">' + icon('login', 15) + ' Sign In</a>' +
+        '</div>';
     }
 
     var mobileHtml = '<div class="sk-mobile-drawer' + (state.mobileOpen ? ' open' : '') + '" id="sk-mobile-drawer">' +
@@ -182,38 +196,68 @@
              (auth.isLoggingOut ? ' disabled' : '') + '>' +
              icon(auth.isLoggingOut ? 'loader' : 'logout', 15, auth.isLoggingOut ? 'sk-spin' : '') +
              ' ' + (auth.isLoggingOut ? 'Signing out...' : 'Sign Out') + '</button>')
-        : '<a href="/auth/login" class="sk-login-btn" style="justify-content:center">' + icon('login', 15) + ' Student / Admin Login</a>') +
+        : '<a href="/auth/login" class="sk-login-btn" style="justify-content:center">' + icon('login', 15) + ' Sign In</a>') +
     '</div>';
 
     header.innerHTML =
       '<div class="sk-nav-inner">' +
         '<a href="/" class="sk-brand">' +
           '<div class="sk-brand-logo-wrap"><img src="/logo.svg" alt="SK Classes — Key of Success Logo" class="sk-brand-logo-img" /></div>' +
-          '<div class="sk-brand-text"><span class="sk-brand-name">SK KeyCode</span><span class="sk-brand-tag">SK Classes &bull; Key of Success</span></div>' +
+          '<div class="sk-brand-text"><span class="sk-brand-name">SK <span class="sk-brand-name-accent">KeyCode</span></span><span class="sk-brand-tag">SK Classes &bull; Key of Success</span></div>' +
         '</a>' +
         '<div class="sk-nav-links">' + navHtml + '</div>' +
-        '<div class="sk-nav-actions">' + actionsHtml + '</div>' +
-        '<button type="button" class="sk-menu-btn" id="sk-mobile-menu-toggle" aria-label="Toggle Menu">' +
-          icon(state.mobileOpen ? 'x' : 'menu', 21) +
-        '</button>' +
+        '<div class="sk-nav-right">' +
+          rightHtml +
+          '<button type="button" class="sk-menu-btn" id="sk-mobile-menu-toggle" aria-label="Toggle Menu">' +
+            icon(state.mobileOpen ? 'x' : 'menu', 21) +
+          '</button>' +
+        '</div>' +
       '</div>' +
       mobileHtml;
 
     bindHeaderEvents();
   }
 
-  function renderNotifDropdownHtml(notifState) {
+  function renderNotifDropdownHtml(notifState, user) {
+    if (!user) {
+      return (
+        '<div class="sk-notif-dropdown" id="sk-notif-dropdown">' +
+          '<div class="sk-notif-head">' +
+            '<span>Notifications</span>' +
+            '<div class="sk-notif-head-actions">' +
+              '<button type="button" class="sk-notif-close-x" id="sk-notif-close" aria-label="Close notifications">' + icon('x', 13) + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="sk-notif-empty" style="padding:22px 16px">' +
+            '<p style="margin-bottom:12px;color:#334155;font-size:0.82rem;line-height:1.5">Sign in to view Admin Announcements and Website Recommendations tailored to your account.</p>' +
+            '<a href="/auth/login" class="sk-login-btn" style="display:inline-flex">' + icon('login', 14) + ' Sign In</a>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
     var listHtml = '';
     if (!notifState.notifications.length) {
-      listHtml = '<div class="sk-notif-empty">No notifications yet.</div>';
+      listHtml = '<div class="sk-notif-empty">No active announcements or website recommendations right now.</div>';
     } else {
       listHtml = notifState.notifications.slice(0, 12).map(function (n) {
         var ts = formatNotifTimestamp(n.createdAt);
+        var isRec = String(n.type || '').toUpperCase() === 'WEBSITE_RECOMMENDATION';
+        var audLabel = getNotifAudienceLabel(n.audience);
+        var pri = String(n.priority || 'NORMAL').toUpperCase();
+        var priHtml = (pri === 'URGENT' || pri === 'IMPORTANT') ? '<span class="sk-notif-pri-pill">' + e(pri) + '</span>' : '';
         return (
           '<button type="button" class="sk-notif-item ' + (!n.isRead ? 'sk-notif-item-unread' : '') + '" data-sk-notif-id="' + e(n.id) + '">' +
             '<div class="sk-notif-item-top">' +
-              '<span class="sk-notif-type">' + e(getNotifCategory(n.type)) + '</span>' +
-              (!n.isRead ? '<span class="sk-notif-dot"></span>' : '') +
+              '<div style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">' +
+                '<span class="sk-notif-type ' + (isRec ? 'sk-notif-type-rec' : 'sk-notif-type-ann') + '">' + e(getNotifCategory(n.type)) + '</span>' +
+                (audLabel ? '<span class="sk-notif-aud-pill">' + e(audLabel) + '</span>' : '') +
+                priHtml +
+              '</div>' +
+              '<span style="display:inline-flex;align-items:center;gap:4px">' +
+                '<span class="sk-notif-status-pill ' + (!n.isRead ? 'unread' : 'read') + '">' + (!n.isRead ? 'Unread' : 'Read') + '</span>' +
+                (!n.isRead ? '<span class="sk-notif-dot"></span>' : '') +
+              '</span>' +
             '</div>' +
             '<div class="sk-notif-item-title">' + e(n.title) + '</div>' +
             '<div class="sk-notif-item-msg">' + e(n.message) + '</div>' +
@@ -243,11 +287,6 @@
         state.mobileOpen = !state.mobileOpen;
         renderHeader();
       };
-    }
-
-    var cmdBtn = document.querySelector('[data-sk-cmd-open]');
-    if (cmdBtn) {
-      cmdBtn.onclick = function () { openCommandPalette(); };
     }
 
     var notifToggle = document.getElementById('sk-notif-toggle');
@@ -316,7 +355,7 @@
               '<span class="sk-footer-logo-wrap"><img src="/logo.svg" alt="SK Classes Logo" width="28" height="28" /></span>' +
               '<span><div class="sk-footer-brand-name">SK Classes &bull; SK KeyCode</div><div class="sk-footer-brand-tag">Key of Success &bull; Panvel, Navi Mumbai</div></span>' +
             '</a>' +
-            '<p class="sk-footer-desc">Mentored by ' + e(cfg.founderName) + ' (' + e(cfg.designation) + '). Practical computer science notes, live browser CodeLab, 100 curated coding challenges, and offline + live batches.</p>' +
+            '<p class="sk-footer-desc">Mentored by ' + e(cfg.founderName) + ' (' + e(cfg.designation) + '). Practical computer science mentorship, structured study notes, interactive CodeLab, 100 guided challenges, and classroom + online batches.</p>' +
             '<div class="sk-footer-meta">' +
               '<span>' + icon('pin', 14) + ' ' + e(cfg.address) + '</span>' +
               '<span>' + icon('phone', 14) + ' ' + e(cfg.phone) + '</span>' +
@@ -325,14 +364,14 @@
             '<div class="sk-social-row">' + buildSocialSvgs() + '</div>' +
           '</div>' +
           '<div>' +
-            '<div class="sk-footer-col-title">Roadmaps</div>' +
+            '<div class="sk-footer-col-title">Learning Paths</div>' +
             '<div class="sk-footer-link-list">' +
-              '<a href="/notes" class="sk-footer-link">All CS Notes</a>' +
-              '<a href="/notes/c" class="sk-footer-link">C Programming</a>' +
-              '<a href="/notes/python" class="sk-footer-link">Python Mastery</a>' +
-              '<a href="/notes/java" class="sk-footer-link">Java &amp; OOP</a>' +
-              '<a href="/notes/dsa" class="sk-footer-link">DSA Roadmap</a>' +
-              '<a href="/editor" class="sk-footer-link">CodeLab IDE</a>' +
+              '<a href="/notes" class="sk-footer-link">All Study Notes</a>' +
+              '<a href="/notes/c" class="sk-footer-link">Foundations Track</a>' +
+              '<a href="/notes/python" class="sk-footer-link">Problem Solving Track</a>' +
+              '<a href="/notes/java" class="sk-footer-link">Core Engineering Track</a>' +
+              '<a href="/notes/dsa" class="sk-footer-link">Structured Roadmaps</a>' +
+              '<a href="/editor" class="sk-footer-link">Interactive CodeLab</a>' +
               '<a href="/practice" class="sk-footer-link">100 Challenges</a>' +
             '</div>' +
           '</div>' +
@@ -409,6 +448,7 @@
 
   async function loadWidgetHistory() {
     if (!state.chatSessionId) state.chatSessionId = getOrCreateChatSessionId();
+    if (state.chatHistoryLoadedFor === state.chatSessionId) return;
     try {
       var res = await global.fetch(
         global.SKConfig.apiUrl('/api/chatbot/history/' + encodeURIComponent(state.chatSessionId)),
@@ -416,84 +456,17 @@
       );
       if (res.status === 403) {
         rotateChatSessionId();
+        state.chatHistoryLoadedFor = state.chatSessionId;
         return;
       }
       if (!res.ok) return;
       var d = await res.json();
-      if (d && Array.isArray(d.messages) && d.messages.length) {
+      state.chatHistoryLoadedFor = state.chatSessionId;
+      if (d && Array.isArray(d.messages) && d.messages.length && !state.chatSending) {
         state.chatMessages = d.messages;
-        renderOverlays();
+        renderWidgetMessages();
       }
     } catch (_) {}
-  }
-
-  async function openCommandPalette() {
-    state.cmdOpen = true;
-    state.cmdQuery = '';
-    renderOverlays();
-    var inp = document.getElementById('sk-cmd-input');
-    if (inp) inp.focus();
-    if (!state.cmdTopics.length) {
-      try {
-        var d = await global.SKApi.apiFetch('/api/notes/subjects');
-        var list = [];
-        ((d && d.subjects) || []).forEach(function (s) {
-          (s.topics || []).forEach(function (t) {
-            list.push({
-              title: t.title,
-              subject: s.name,
-              href: '/notes/' + encodeURIComponent(s.slug) + '/' + encodeURIComponent(t.slug),
-            });
-          });
-        });
-        state.cmdTopics = list;
-        if (state.cmdOpen) renderCommandResults();
-      } catch (_) {}
-    }
-  }
-
-  function renderCommandResults() {
-    var box = document.getElementById('sk-cmd-results');
-    if (!box) return;
-    var q = (state.cmdQuery || '').trim().toLowerCase();
-    var quick = [
-      { label: 'Notes Library', href: '/notes' },
-      { label: 'CodeLab IDE', href: '/editor' },
-      { label: '100 Practice Challenges', href: '/practice' },
-      { label: 'Admission Form (Join Us)', href: '/admission' },
-      { label: 'SK AI Tutor', href: '/chatbot' },
-      { label: 'Contact SK Classes', href: '/contact' },
-    ];
-
-    var matchedTopics = q
-      ? state.cmdTopics.filter(function (t) {
-          return t.title.toLowerCase().indexOf(q) !== -1 || t.subject.toLowerCase().indexOf(q) !== -1;
-        }).slice(0, 12)
-      : state.cmdTopics.slice(0, 6);
-
-    var html = '<div class="sk-cmd-heading">Quick Navigation</div>';
-    quick.forEach(function (item) {
-      if (!q || item.label.toLowerCase().indexOf(q) !== -1) {
-        html += '<button type="button" class="sk-cmd-item" data-sk-go="' + item.href + '">' + icon('arrowRight', 14) + ' <span>' + e(item.label) + '</span></button>';
-      }
-    });
-
-    if (matchedTopics.length) {
-      html += '<div class="sk-cmd-heading">Chapters &amp; Lessons</div>';
-      matchedTopics.forEach(function (t) {
-        html += '<button type="button" class="sk-cmd-item" data-sk-go="' + t.href + '">' + icon('book', 14) + ' <span><strong>' + e(t.title) + '</strong> <small style="color:#64748b">&bull; ' + e(t.subject) + '</small></span></button>';
-      });
-    } else if (q) {
-      html += '<div style="padding:18px;text-align:center;color:#64748b;font-size:0.86rem">No matching routes or chapters found.</div>';
-    }
-
-    box.innerHTML = html;
-    box.querySelectorAll('[data-sk-go]').forEach(function (btn) {
-      btn.onclick = function () {
-        state.cmdOpen = false;
-        global.location.assign(btn.getAttribute('data-sk-go'));
-      };
-    });
   }
 
   function renderOverlays() {
@@ -501,83 +474,55 @@
     if (!box) return;
 
     var onChatbotPage = currentPath() === '/chatbot' || currentPath() === '/chatbot.html';
+    var onAdminPage = currentPath().indexOf('/admin') === 0;
     var html = '';
 
-    // Notification Detail Modal
+    // Notification Detail Modal (Announcements & Website Recommendations)
     if (state.selectedNotif) {
       var n = state.selectedNotif;
       var ts = formatNotifTimestamp(n.createdAt);
-      var meta = n.metadata || {};
-      var isAssignment = getNotifCategory(n.type) === 'ASSIGNMENT';
-      var isApplication = getNotifCategory(n.type) === 'APPLICATION';
-      var user = global.SKAuth.getState().user;
+      var audLabel = getNotifAudienceLabel(n.audience);
       html +=
         '<div class="sk-modal-backdrop" id="sk-notif-modal-backdrop">' +
           '<div class="sk-modal-card">' +
             '<div class="sk-modal-head">' +
               '<div>' +
-                '<span class="sk-modal-tag">' + e(getNotifCategory(n.type)) + '</span>' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '<span class="sk-modal-tag">' + e(getNotifCategory(n.type)) + '</span>' +
+                  (audLabel ? '<span class="sk-notif-aud-pill">' + e(audLabel) + '</span>' : '') +
+                '</div>' +
                 '<h3 class="sk-modal-title">' + e(n.title) + '</h3>' +
                 '<div class="sk-modal-time">' + icon('clock', 12) + ' ' + e(ts.dateText) + ' &bull; ' + e(ts.timeText) + '</div>' +
               '</div>' +
               '<button type="button" class="sk-notif-close-x" id="sk-notif-modal-close" aria-label="Close">' + icon('x', 14) + '</button>' +
             '</div>' +
             '<div class="sk-modal-msg">' + e(n.message) + '</div>' +
-            (isAssignment && (meta.category || meta.difficulty || meta.description)
-              ? '<div class="sk-modal-extra"><div class="sk-modal-extra-meta">' +
-                  (meta.category ? '<span>Category: <strong>' + e(meta.category) + '</strong></span>' : '') +
-                  (meta.difficulty ? '<span>Difficulty: <strong>' + e(meta.difficulty) + '</strong></span>' : '') +
-                  (meta.maxMarks !== undefined ? '<span>Max Marks: <strong>' + e(meta.maxMarks) + '</strong></span>' : '') +
-                '</div>' + (meta.description ? '<div>' + e(meta.description) + '</div>' : '') + '</div>'
-              : '') +
-            (isApplication && meta.applicationId
-              ? '<div class="sk-modal-extra"><div class="sk-modal-extra-meta">' +
-                  '<span>Application ID: <strong>' + e(meta.applicationId) + '</strong></span>' +
-                  (meta.status ? '<span>Status: <strong>' + e(meta.status) + '</strong></span>' : '') +
-                  (meta.course ? '<span>Course: <strong>' + e(meta.course) + '</strong></span>' : '') +
-                '</div></div>'
-              : '') +
             '<div class="sk-modal-footer">' +
-              (isAssignment && (meta.slug || meta.assignmentSlug || meta.assignmentId)
-                ? '<a href="/assignments?highlight=' + encodeURIComponent(meta.slug || meta.assignmentSlug || meta.assignmentId) + '" class="sk-join-btn">Open Assignment</a>'
-                : '') +
-              (isApplication && user && user.studentId
-                ? '<a href="/portfolio/' + encodeURIComponent(user.studentId) + '" class="sk-join-btn">Open Student Portal</a>'
-                : '') +
               '<button type="button" class="sk-login-btn" id="sk-notif-modal-ok">Close</button>' +
             '</div>' +
           '</div>' +
         '</div>';
     }
 
-    // Command Palette Modal
-    if (state.cmdOpen) {
+    // Floating WhatsApp Enquiry Button (hidden on Admin Console)
+    if (!onAdminPage) {
       html +=
-        '<div class="sk-cmd-overlay" id="sk-cmd-overlay">' +
-          '<div class="sk-cmd-dialog">' +
-            '<input type="text" id="sk-cmd-input" class="sk-cmd-input" placeholder="Search notes chapters, CodeLab, Challenges, pages..." value="' + e(state.cmdQuery) + '" />' +
-            '<div class="sk-cmd-list" id="sk-cmd-results"></div>' +
-          '</div>' +
-        '</div>';
+        '<a href="' + global.SKConfig.getWhatsAppEnquiryUrl() + '" target="_blank" rel="noopener noreferrer" class="sk-whatsapp-fab" aria-label="Chat with SK Classes on WhatsApp">' +
+          icon('message', 16) + '<span>Enquiry</span>' +
+        '</a>';
     }
 
-    // Floating WhatsApp Enquiry Button
-    html +=
-      '<a href="' + global.SKConfig.getWhatsAppEnquiryUrl() + '" target="_blank" rel="noopener noreferrer" class="sk-whatsapp-fab" aria-label="Chat with SK Classes on WhatsApp">' +
-        icon('message', 16) + '<span>Enquiry</span>' +
-      '</a>';
-
-    // Floating Chat Widget (hidden on /chatbot)
+    // Floating Chat Widget (available across portal except full-page /chatbot)
     if (!onChatbotPage) {
       if (state.chatOpen) {
         html +=
           '<div class="sk-chat-panel" id="sk-widget-panel">' +
             '<div class="sk-chat-header">' +
-              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;color:#0f2942">' +
+              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;color:#111827">' +
                 icon('sparkles', 16) + ' <span>SK AI Tutor</span>' +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px">' +
-                '<a href="/chatbot" title="Open Full Chat" style="font-size:0.75rem;font-weight:600;color:#1d4ed8">Full View</a>' +
+                '<a href="/chatbot" title="Open Full Chat" style="font-size:0.75rem;font-weight:600;color:#dc2626">Full View</a>' +
                 '<button type="button" class="sk-notif-close-x" id="sk-widget-clear" title="Clear session">' + icon('trash', 13) + '</button>' +
                 '<button type="button" class="sk-notif-close-x" id="sk-widget-close" aria-label="Close chat">' + icon('x', 13) + '</button>' +
               '</div>' +
@@ -589,7 +534,7 @@
             '</div>' +
             '<form class="sk-chat-input-row" id="sk-widget-form">' +
               '<input type="text" class="sk-chat-input" id="sk-widget-input" placeholder="Ask coding or admission help..."' + (state.chatSending ? ' disabled' : '') + ' />' +
-              '<button type="submit" class="sk-chat-send"' + (state.chatSending ? ' disabled' : '') + '>Send</button>' +
+              '<button type="submit" class="sk-chat-send" id="sk-widget-send"' + (state.chatSending ? ' disabled' : '') + '>' + (state.chatSending ? 'Sending...' : 'Send') + '</button>' +
             '</form>' +
           '</div>';
       }
@@ -600,26 +545,6 @@
     }
 
     box.innerHTML = html;
-
-    if (state.cmdOpen) {
-      renderCommandResults();
-      var cmdOverlay = document.getElementById('sk-cmd-overlay');
-      var cmdInput = document.getElementById('sk-cmd-input');
-      if (cmdOverlay) {
-        cmdOverlay.onclick = function (ev) {
-          if (ev.target === cmdOverlay) {
-            state.cmdOpen = false;
-            renderOverlays();
-          }
-        };
-      }
-      if (cmdInput) {
-        cmdInput.oninput = function () {
-          state.cmdQuery = cmdInput.value;
-          renderCommandResults();
-        };
-      }
-    }
 
     if (state.selectedNotif) {
       var mb = document.getElementById('sk-notif-modal-backdrop');
@@ -684,37 +609,70 @@
     }
   }
 
+  function setWidgetBusy(busy) {
+    state.chatSending = Boolean(busy);
+    var wi = document.getElementById('sk-widget-input');
+    var sb = document.getElementById('sk-widget-send') || document.querySelector('#sk-widget-form .sk-chat-send');
+    if (wi) wi.disabled = state.chatSending;
+    if (sb) {
+      sb.disabled = state.chatSending;
+      sb.textContent = state.chatSending ? 'Sending...' : 'Send';
+    }
+  }
+
   async function renderWidgetMessages() {
     var container = document.getElementById('sk-widget-messages');
     if (!container) return;
+    var seq = ++WIDGET_RENDER_SEQ;
 
     var parts = [];
     for (var i = 0; i < state.chatMessages.length; i++) {
       var m = state.chatMessages[i];
       if (m.role === 'user') {
         parts.push('<div class="sk-chat-msg-user">' + e(m.content) + '</div>');
+      } else if (m.isError) {
+        parts.push(
+          '<div class="sk-chat-msg-error">' +
+            '<div>' + e(m.content) + '</div>' +
+            (LAST_FAILED_WIDGET_PROMPT ? '<button type="button" class="sk-chat-retry-btn" data-sk-wretry="1">Retry</button>' : '') +
+          '</div>'
+        );
       } else if (m.content) {
         var rendered = await global.SKMarkdown.renderMarkdown(m.content);
+        if (seq !== WIDGET_RENDER_SEQ) return;
         parts.push('<div class="sk-chat-msg-bot">' + rendered + '</div>');
       } else {
         parts.push('<div class="sk-chat-msg-bot"><div class="sk-typing-dots"><span></span><span></span><span></span></div></div>');
       }
     }
+    if (seq !== WIDGET_RENDER_SEQ) return;
     container.innerHTML = parts.join('');
     container.scrollTop = container.scrollHeight;
+    container.querySelectorAll('[data-sk-wretry]').forEach(function (btn) {
+      btn.onclick = function () {
+        if (LAST_FAILED_WIDGET_PROMPT && !state.chatSending) {
+          sendWidgetMessage(LAST_FAILED_WIDGET_PROMPT);
+        }
+      };
+    });
   }
 
   async function sendWidgetMessage(text) {
-    if (!text || state.chatSending) return;
+    var cleanText = String(text || '').trim();
+    if (!cleanText || state.chatSending) return;
     if (!state.chatSessionId) state.chatSessionId = getOrCreateChatSessionId();
 
+    LAST_FAILED_WIDGET_PROMPT = cleanText;
     var inputEl = document.getElementById('sk-widget-input');
     if (inputEl) inputEl.value = '';
 
-    state.chatMessages.push({ role: 'user', content: text });
+    setWidgetBusy(true);
+    state.chatMessages.push({ role: 'user', content: cleanText });
     state.chatMessages.push({ role: 'assistant', content: '' });
-    state.chatSending = true;
     renderWidgetMessages();
+
+    var controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+    var timerId = controller ? global.setTimeout(function () { controller.abort(); }, 35000) : null;
 
     try {
       var sendJson = function (sid) {
@@ -722,9 +680,10 @@
           method: 'POST',
           credentials: 'include',
           headers: global.SKApi.getAuthHeaders(),
+          signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             sessionId: sid,
-            message: text,
+            message: cleanText,
             pageContext: currentPath(),
           }),
         });
@@ -739,21 +698,25 @@
         throw new Error(data.error || 'Chatbot service returned HTTP ' + res.status);
       }
 
-      var fullReply = String(data.reply || data.message || '');
-      // Progressive word-chunk typing animation for reliable JSON delivery
+      var fullReply = String(data.reply || data.message || '').trim();
+      if (!fullReply) throw new Error('AI Tutor returned an empty response.');
+      LAST_FAILED_WIDGET_PROMPT = '';
       await animateWidgetReply(fullReply);
     } catch (err) {
+      var errText = err && err.name === 'AbortError'
+        ? 'Request timed out waiting for AI Tutor response. Please retry.'
+        : (err && err.message ? err.message : 'Unable to reach AI Tutor service.');
       state.chatMessages[state.chatMessages.length - 1] = {
         role: 'assistant',
-        content: 'SK AI Mentor error: ' + (err && err.message ? err.message : 'Unable to reach AI mentor service.'),
+        isError: true,
+        content: errText,
       };
       renderWidgetMessages();
     } finally {
-      state.chatSending = false;
+      if (timerId) global.clearTimeout(timerId);
+      setWidgetBusy(false);
       var wi = document.getElementById('sk-widget-input');
-      if (wi) { wi.disabled = false; wi.focus(); }
-      var sb = document.querySelector('#sk-widget-form .sk-chat-send');
-      if (sb) sb.disabled = false;
+      if (wi) wi.focus();
     }
   }
 
@@ -799,7 +762,23 @@
     renderFooter();
     renderOverlays();
 
-    global.SKAuth.subscribe(function () {
+    global.SKAuth.subscribe(function (snap) {
+      var uKey = snap && snap.user ? String(snap.user.studentId || snap.user.id || '') : 'guest';
+      if (LAST_AUTH_USER_KEY && LAST_AUTH_USER_KEY !== uKey) {
+        state.chatSessionId = getOrCreateChatSessionId();
+        state.chatHistoryLoadedFor = '';
+        state.chatMessages = [
+          {
+            role: 'assistant',
+            content: 'Hi! Ask me coding doubts or SK Classes course questions — powered by Groq AI.',
+          },
+        ];
+        if (state.chatOpen) {
+          loadWidgetHistory();
+          renderWidgetMessages();
+        }
+      }
+      LAST_AUTH_USER_KEY = uKey;
       renderHeader();
     });
 
@@ -825,7 +804,8 @@
         if (state.notifOpen) {
           var existingDrop = document.getElementById('sk-notif-dropdown');
           if (existingDrop) {
-            existingDrop.outerHTML = renderNotifDropdownHtml(snap);
+            var curUser = global.SKAuth.getState().user;
+            existingDrop.outerHTML = renderNotifDropdownHtml(snap, curUser);
             bindHeaderEvents();
           }
         }
@@ -847,17 +827,8 @@
     });
 
     document.addEventListener('keydown', function (ev) {
-      if ((ev.ctrlKey || ev.metaKey) && String(ev.key || '').toLowerCase() === 'k') {
-        ev.preventDefault();
-        if (state.cmdOpen) {
-          state.cmdOpen = false;
-          renderOverlays();
-        } else {
-          openCommandPalette();
-        }
-      } else if (ev.key === 'Escape') {
+      if (ev.key === 'Escape') {
         var changed = false;
-        if (state.cmdOpen) { state.cmdOpen = false; changed = true; }
         if (state.selectedNotif) { state.selectedNotif = null; changed = true; }
         if (state.notifOpen) { state.notifOpen = false; renderHeader(); }
         if (changed) renderOverlays();
@@ -872,7 +843,6 @@
   }
 
   global.SKShell = {
-    openCommandPalette: openCommandPalette,
     openChatWidget: function () {
       state.chatOpen = true;
       renderOverlays();

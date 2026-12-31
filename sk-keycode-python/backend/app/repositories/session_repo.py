@@ -138,13 +138,14 @@ def upsert_signup_verification(
 
 
 def find_signup_verification_by_email(
-    email: Optional[str], conn: Optional[Connection] = None
+    email: Optional[str], conn: Optional[Connection] = None, lock: bool = False
 ) -> Optional[Dict[str, Any]]:
     normalized = empty_to_null(email)
     if not normalized:
         return None
+    suffix = " FOR UPDATE" if lock else ""
     row = query_one(
-        "SELECT * FROM signup_verifications WHERE email = %s LIMIT 1",
+        f"SELECT * FROM signup_verifications WHERE email = %s LIMIT 1{suffix}",
         (normalized.lower(),),
         conn=conn,
     )

@@ -126,3 +126,39 @@ def test_csrf_origin_guard_rejects_foreign_cookie_post():
         json={"name": "Test"},
     )
     assert resp.status_code == 403
+
+
+def test_admin_notification_visibility_excludes_student_broadcasts():
+    from app.repositories.notification_repo import build_visibility_where_sql, normalize_visibility_user
+
+    admin_scope = normalize_visibility_user(
+        {"userId": "admin-id", "email": "admin@skclasses.com", "role": "ADMIN"}
+    )
+    sql, params = build_visibility_where_sql(admin_scope)
+    assert admin_scope["role"] == "ADMIN"
+    assert "ALL_STUDENTS" not in sql
+    assert "recipient_email" not in sql
+    assert sql == "(n.audience = 'USER' AND n.recipient_user_id = %s)"
+    assert params == ["admin-id"]
+
+
+def test_student_notification_visibility_prevents_email_cross_account_leak():
+    from app.repositories.notification_repo import build_visibility_where_sql, normalize_visibility_user
+
+    stu_scope = normalize_visibility_user(
+        {"userId": "stu-1", "email": "Student@Example.com", "role": "STUDENT", "isOfficialStudent": True}
+    )
+    sql, params = build_visibility_where_sql(stu_scope)
+    assert "GLOBAL" in sql and "LOCAL_STUDENTS" in sql and "ALL_STUDENTS" in sql
+    assert "n.recipient_user_id IS NULL AND LOWER(n.recipient_email) = %s" in sql
+    assert params == ["stu-1", "student@example.com"]
+
+    general_scope = normalize_visibility_user(
+        {"userId": "gen-1", "email": "General@Example.com", "role": "STUDENT", "isOfficialStudent": False}
+    )
+    gen_sql, gen_params = build_visibility_where_sql(general_scope)
+    assert "LOCAL_STUDENTS" not in gen_sql
+    assert "ALL_STUDENTS" not in gen_sql
+    assert "n.audience = 'GLOBAL'" in gen_sql
+    assert gen_params == ["gen-1", "general@example.com"]
+

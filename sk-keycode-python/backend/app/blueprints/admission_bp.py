@@ -4,7 +4,7 @@ from datetime import timedelta
 import hashlib
 import hmac
 import re
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 
 from ..db import get_connection_status, is_duplicate_entry_error, transaction
 from ..repositories import activity_repo, admission_repo
@@ -14,6 +14,7 @@ from ..utils.auth_middleware import (
     optional_auth,
     require_admin,
 )
+from ..utils.brevo_mailer import escape_html, send_brevo_email
 from ..utils.ids import to_dt_or_none, utc_now_naive
 from ..utils.notification_helpers import create_application_decision_notification
 from ..utils.rate_limit import SlidingWindowLimiter
@@ -159,16 +160,68 @@ def apply_admission():
             raise
 
     receipt_token = _create_receipt_token(created["applicationId"])
-    return jsonify(
-        {
-            "applicationId": created["applicationId"],
-            "receiptToken": receipt_token,
-            "submittedAt": created["submittedAt"],
-            "applicantName": created["fullName"],
-            "course": created["course"],
-            "application": created,
-        }
-    ), 201
+    submitted_str = str(created.get("submittedAt") or "")
+    applicant_email_res = send_brevo_email(
+        to_email=created["email"],
+        to_name=created["fullName"],
+        subject=f"SK Classes Admission Application Received ({created['applicationId']})",
+        html_content=f"""
+        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#0f172a;margin:0 0 10px;">Admission Application Received</h2>
+          <p style="color:#475569;font-size:14px;">Dear <strong>{escape_html(created['fullName'])}</strong>, thank you for applying to <strong>SK Classes</strong>.</p>
+          <div style="margin:16px 0;padding:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;">
+            <div><strong>Application ID:</strong> {escape_html(created['applicationId'])}</div>
+            <div><strong>Course:</strong> {escape_html(created['course'])}</div>
+            <div><strong>Batch Timing:</strong> {escape_html(created['batchTiming'])}</div>
+            <div><strong>Status:</strong> IN_PROCESS</div>
+          </div>
+          <p style="color:#64748b;font-size:12px;">Submitted at: {escape_html(submitted_str)}. Our admission team will review your application and update your status.</p>
+        </div>
+        """,
+        text_content=(
+            f"Dear {created['fullName']}, your SK Classes admission application ({created['applicationId']}) for "
+            f"{created['course']} ({created['batchTiming']} batch) has been received and is IN_PROCESS."
+        ),
+    )
+
+    owner_email = current_app.config["SETTINGS"].owner_email
+    owner_email_res = send_brevo_email(
+        to_email=owner_email,
+        to_name="SK Classes Admin",
+        reply_to={"email": created["email"], "name": created["fullName"]},
+        subject=f"[SK Classes Admission] New Application {created['applicationId']} — {created['fullName']}",
+        html_content=f"""
+        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#0f172a;margin:0 0 12px;">New Admission Application</h2>
+          <p><strong>Application ID:</strong> {escape_html(created['applicationId'])}</p>
+          <p><strong>Applicant:</strong> {escape_html(created['fullName'])}</p>
+          <p><strong>Email:</strong> {escape_html(created['email'])}</p>
+          <p><strong>Mobile:</strong> {escape_html(created['mobile'])}</p>
+          <p><strong>Course:</strong> {escape_html(created['course'])} ({escape_html(created['batchTiming'])})</p>
+        </div>
+        """,
+        text_content=(
+            f"New Admission {created['applicationId']}: {created['fullName']} ({created['email']}, {created['mobile']}) "
+            f"- {created['course']} ({created['batchTiming']})."
+        ),
+    )
+
+    resp_payload = {
+        "applicationId": created["applicationId"],
+        "receiptToken": receipt_token,
+        "submittedAt": created["submittedAt"],
+        "applicantName": created["fullName"],
+        "course": created["course"],
+        "application": created,
+        "emailSent": bool(applicant_email_res.get("sent")),
+        "ownerNotified": bool(owner_email_res.get("sent")),
+    }
+    if not applicant_email_res.get("sent") and applicant_email_res.get("reason"):
+        resp_payload["emailNotice"] = applicant_email_res["reason"]
+    elif not owner_email_res.get("sent") and owner_email_res.get("reason"):
+        resp_payload["emailNotice"] = owner_email_res["reason"]
+
+    return jsonify(resp_payload), 201
 
 
 @admission_bp.get("/api/admission/admin/list")
@@ -228,7 +281,29 @@ def admin_update_admission_status(application_id: str):
             updated, next_status, g.current_user["userId"], conn=conn
         )
 
-    return jsonify({"application": updated})
+    status_label = "Approved" if next_status == "APPROVED" else "Rejected"
+    decision_res = send_brevo_email(
+        to_email=application["email"],
+        to_name=application["fullName"],
+        subject=f"SK Classes Admission {status_label} ({application['applicationId']})",
+        html_content=f"""
+        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="color:#0f172a;margin:0 0 10px;">Admission Status Update: {escape_html(status_label)}</h2>
+          <p style="color:#475569;font-size:14px;">Dear <strong>{escape_html(application['fullName'])}</strong>,</p>
+          <p style="color:#475569;font-size:14px;">Your SK Classes admission application <strong>{escape_html(application['applicationId'])}</strong> for <strong>{escape_html(application['course'])}</strong> has been marked <strong>{escape_html(next_status)}</strong>.</p>
+          <p style="color:#64748b;font-size:12px;">Reviewed by SK Classes Administration.</p>
+        </div>
+        """,
+        text_content=(
+            f"Dear {application['fullName']}, your SK Classes admission application {application['applicationId']} "
+            f"for {application['course']} has been marked {next_status}."
+        ),
+    )
+
+    out_payload = {"application": updated, "emailSent": bool(decision_res.get("sent"))}
+    if not decision_res.get("sent") and decision_res.get("reason"):
+        out_payload["emailNotice"] = decision_res["reason"]
+    return jsonify(out_payload)
 
 
 @admission_bp.get("/api/admission/<application_id>")

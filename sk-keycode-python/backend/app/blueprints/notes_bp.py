@@ -84,7 +84,13 @@ def search_notes():
 @authenticate_token
 def list_assignments():
     include_all = str(request.args.get("all") or "").lower() == "true"
-    return jsonify({"assignments": curriculum_repo.list_assignments(include_all=include_all)})
+    items = curriculum_repo.list_assignments(include_all=include_all)
+    user_subs = submission_repo.find_latest_submissions_by_user_grouped(g.current_user["userId"])
+    enriched = [
+        {**a, "mySubmission": user_subs.get(a["id"])}
+        for a in items
+    ]
+    return jsonify({"assignments": enriched})
 
 
 @notes_bp.post("/api/notes/assignments/<assignment_id>/submit")

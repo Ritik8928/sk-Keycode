@@ -1,25 +1,22 @@
-# Dependencies
-node_modules/
-**/node_modules/
-
-# Next.js build & caches
-.next/
-**/.next/
-out/
-*.tsbuildinfo
-frontend/tsconfig.tsbuildinfo
+# Python environments & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
 
 # Environment variables & secrets (NEVER commit real credentials)
 .env
-.env.local
-.env.*.local
-backend/**/.env
-frontend/.env.local
-
-# Legacy local SQLite snapshots
-*.sqlite
-*.sqlite-journal
-*.db
+.env.*
+!.env.example
+sk-keycode-python/.env
+sk-keycode-python/.env.*
+sk-keycode-python/backend/.env
+sk-keycode-python/backend/.env.*
+!sk-keycode-python/backend/.env.example
 
 # Database backups, SQL dumps & integrity artifacts (preserve versioned schema migrations)
 backups/
@@ -27,11 +24,13 @@ backups/
 *.dump
 *.ejson
 *.sha256
+*.sqlite
+*.sqlite-journal
+*.db
 mysql-*.sql
-!backend/shared/migrations/*.sql
+!sk-keycode-python/database/migrations/*.sql
 
 # Logs & OS files
 *.log
-npm-debug.log*
 .DS_Store
 Thumbs.db

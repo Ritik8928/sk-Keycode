@@ -75,7 +75,7 @@
       return (
         '<div class="lrn-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:center">' +
-            '<span style="color:' + e(subj.color || '#1d4ed8') + ';font-weight:800">&#128214;</span>' +
+            '<span style="color:#111827;font-weight:800">&#128214;</span>' +
             '<span class="lrn-badge">' + count + ' Chapters</span>' +
           '</div>' +
           '<h2 style="font-family:var(--font-jakarta);font-size:1.12rem;font-weight:700">' + e(subj.name) + '</h2>' +
@@ -83,7 +83,7 @@
           '<div class="lrn-topic-preview">' +
             topics.slice(0, 3).map(function (t) { return '<span>&bull; ' + e(t.title) + '</span>'; }).join('') +
           '</div>' +
-          '<a href="/notes/' + encodeURIComponent(subj.slug) + '" style="color:#1d4ed8;font-weight:700;font-size:0.88rem;margin-top:6px">Explore ' + e(subj.name) + ' &rarr;</a>' +
+          '<a href="/notes/' + encodeURIComponent(subj.slug) + '" style="color:#dc2626;font-weight:600;font-size:0.88rem;margin-top:6px">Explore ' + e(subj.name) + ' &rarr;</a>' +
         '</div>'
       );
     }).join('');

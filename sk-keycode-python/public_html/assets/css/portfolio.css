@@ -1,5 +1,6 @@
 /* SK KeyCode — SK Community Directory & Personal Student Portfolio Styling */
 .pf-wrapper {
+  width: 100%;
   max-width: 1180px;
   margin: 0 auto;
   padding: 24px 20px 68px;
@@ -239,6 +240,20 @@
   color: var(--danger);
 }
 
+.pf-inline-form-cert {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 92px auto;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pf-inline-form-edu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 82px auto;
+  gap: 6px;
+  margin-top: 10px;
+}
+
 @media (max-width: 960px) {
   .pf-dir-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pf-hero-card,
@@ -250,7 +265,9 @@
   .pf-metrics,
   .pf-mastery-grid,
   .pf-detail-grid,
-  .pf-projects-grid {
+  .pf-projects-grid,
+  .pf-inline-form-cert,
+  .pf-inline-form-edu {
     grid-template-columns: 1fr;
   }
 }

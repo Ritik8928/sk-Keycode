@@ -260,9 +260,10 @@ def find_by_login_identifier(
     if login_type == "ADMIN":
         row = query_one(
             """SELECT * FROM users
-               WHERE role = 'ADMIN' AND (admin_user_id = %s OR student_id = %s OR UPPER(student_id) = %s)
+               WHERE role = 'ADMIN'
+                 AND (admin_user_id = %s OR student_id = %s OR UPPER(student_id) = %s OR LOWER(email) = LOWER(%s))
                LIMIT 1""",
-            (clean, clean, clean.upper()),
+            (clean, clean, clean.upper(), clean),
             conn=conn,
         )
         return map_user_row(row)
@@ -354,6 +355,12 @@ def exists_student_identifier(candidate: Optional[str], conn: Optional[Connectio
 
 def count_students(conn: Optional[Connection] = None) -> int:
     row = query_one("SELECT COUNT(*) AS cnt FROM users WHERE role = 'STUDENT'", conn=conn)
+    return int((row or {}).get("cnt") or 0)
+
+
+def count_admins(conn: Optional[Connection] = None, lock: bool = False) -> int:
+    suffix = " FOR UPDATE" if lock else ""
+    row = query_one(f"SELECT COUNT(*) AS cnt FROM users WHERE role = 'ADMIN'{suffix}", conn=conn)
     return int((row or {}).get("cnt") or 0)
 
 

@@ -1,0 +1,505 @@
+"""Phase 5 regression tests: Role separation, Admin Email OTP workflow, Brevo strictness, OAuth state HMAC, Groq AI Tutor, and root WSGI entry."""
+
+import importlib.util
+import json
+import os
+import sys
+import time
+from datetime import timedelta
+
+import pytest
+import requests
+
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+PY_ROOT_DIR = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+os.environ.setdefault("FLASK_ENV", "development")
+os.environ.setdefault("SESSION_SECRET", "phase5-test-secret-key-minimum-32-chars")
+
+from app import create_app
+from app.repositories import activity_repo, chat_repo, session_repo, user_repo
+from app.utils.auth_middleware import create_session_for_user, hash_password, hash_reset_token
+from app.utils.ids import utc_now_naive
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("FLASK_ENV", "development")
+    monkeypatch.setenv("SESSION_SECRET", "phase5-test-secret-key-minimum-32-chars")
+    monkeypatch.setenv("CORS_ORIGIN", "http://127.0.0.1:5000")
+    monkeypatch.setenv("FRONTEND_URL", "http://127.0.0.1:5000")
+    monkeypatch.setenv("DISABLE_DEMO_SEED", "true")
+    flask_app = create_app()
+    flask_app.config["TESTING"] = True
+    return flask_app.test_client(), flask_app
+
+
+def _make_user(
+    uid="u_stu_01",
+    student_id="SKS-0001-2026",
+    admin_user_id=None,
+    role="STUDENT",
+    email="student@example.com",
+    password="Password123!",
+    status="ACTIVE",
+):
+    return {
+        "id": uid,
+        "_id": uid,
+        "studentId": student_id,
+        "registrationId": student_id,
+        "officialStudentId": student_id if student_id.startswith("SKS-") else None,
+        "adminUserId": admin_user_id,
+        "name": "Test User",
+        "email": email,
+        "passwordHash": hash_password(password),
+        "authProvider": "local",
+        "hasPassword": True,
+        "role": role,
+        "status": status,
+        "createdAt": utc_now_naive(),
+        "updatedAt": utc_now_naive(),
+    }
+
+
+def _mock_auth_session(monkeypatch, flask_app, user_doc):
+    jti = "test-jti-" + user_doc["id"]
+    sess = {
+        "id": "sess-" + user_doc["id"],
+        "jti": jti,
+        "userId": user_doc["id"],
+        "revokedAt": None,
+        "expiresAt": utc_now_naive() + timedelta(days=1),
+    }
+    monkeypatch.setattr(session_repo, "create_session", lambda **kw: sess)
+    monkeypatch.setattr(session_repo, "find_session_by_jti", lambda val, conn=None: sess if val == jti else None)
+    monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: user_doc if uid == user_doc["id"] else None)
+    with flask_app.test_request_context():
+        import uuid
+        monkeypatch.setattr(uuid, "uuid4", lambda: type("U", (), {"hex": jti})())
+        token = create_session_for_user(user_doc)
+    return {"Authorization": f"Bearer {token}"}, jti
+
+
+def test_root_wsgi_entrypoint_and_clean_config():
+    spec = importlib.util.spec_from_file_location("sk_root_app", os.path.join(PY_ROOT_DIR, "app.py"))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.application is not None
+    assert mod.app is mod.application
+    settings = mod.application.config["SETTINGS"]
+    assert ":3000" not in settings.frontend_url
+
+
+def test_login_role_separation_and_admin_email_lookup(client, monkeypatch):
+    tc, flask_app = client
+    admin = _make_user(
+        uid="adm_primary",
+        student_id="AdminSK4679",
+        admin_user_id="AdminSK4679",
+        role="ADMIN",
+        email="skclassess1@gmail.com",
+        password="AdminPass123!",
+    )
+    student = _make_user(
+        uid="stu_aarav",
+        student_id="SKS-0001-2026",
+        role="STUDENT",
+        email="aarav.sharma@example.com",
+        password="StudentPass123!",
+    )
+
+    def fake_find_login(raw_id, login_type=None, conn=None):
+        clean = (raw_id or "").strip().lower()
+        if login_type == "ADMIN":
+            if clean in ("adminsk4679", "skclassess1@gmail.com"):
+                return admin
+            return None
+        if clean in ("sks-0001-2026", "aarav.sharma@example.com"):
+            return student
+        if clean in ("adminsk4679", "skclassess1@gmail.com"):
+            return admin
+        return None
+
+    monkeypatch.setattr(user_repo, "find_by_login_identifier", fake_find_login)
+    monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: admin if uid == admin["id"] else student)
+    monkeypatch.setattr(user_repo, "update_user_by_id", lambda uid, upd, conn=None: admin if uid == admin["id"] else student)
+    monkeypatch.setattr(session_repo, "create_session", lambda **kw: {"jti": kw["jti"]})
+    monkeypatch.setattr("app.blueprints.auth_bp.ensure_companion_docs", lambda u: None)
+    monkeypatch.setattr("app.blueprints.auth_bp.load_full_user_by_id", lambda uid: {"id": uid, "studentId": admin["studentId"] if uid == admin["id"] else student["studentId"], "role": "ADMIN" if uid == admin["id"] else "STUDENT", "name": "Test"})
+
+    # Student login accepts STUDENT
+    r1 = tc.post("/api/auth/login", json={"identifier": "SKS-0001-2026", "password": "StudentPass123!", "loginType": "STUDENT"})
+    assert r1.status_code == 200
+    assert r1.get_json()["user"]["role"] == "STUDENT"
+
+    # Student login rejects ADMIN cleanly
+    r2 = tc.post("/api/auth/login", json={"identifier": "AdminSK4679", "password": "AdminPass123!", "loginType": "STUDENT"})
+    assert r2.status_code == 403
+    assert "Admin Login" in r2.get_json()["error"]
+
+    # Admin login accepts ADMIN by email too
+    r3 = tc.post("/api/auth/login", json={"identifier": "skclassess1@gmail.com", "password": "AdminPass123!", "loginType": "ADMIN"})
+    assert r3.status_code == 200
+    assert r3.get_json()["user"]["role"] == "ADMIN"
+
+    # Admin login rejects STUDENT
+    r4 = tc.post("/api/auth/login", json={"identifier": "SKS-0001-2026", "password": "StudentPass123!", "loginType": "ADMIN"})
+    assert r4.status_code == 401
+
+
+def test_direct_patch_role_bypass_blocked_and_role_otp_workflow(client, monkeypatch):
+    tc, flask_app = client
+    primary_admin = _make_user(
+        uid="6b313fb74e064a12de8d473a",
+        student_id="AdminSK4679",
+        admin_user_id="AdminSK4679",
+        role="ADMIN",
+        email="skclassess1@gmail.com",
+    )
+    target_user = _make_user(
+        uid="6b313fb84e064a12de8d4744",
+        student_id="SKS-0001-2026",
+        role="STUDENT",
+        email="aarav.sharma@example.com",
+    )
+    store = {primary_admin["id"]: primary_admin, target_user["id"]: target_user}
+    verifications = {}
+    sent_emails = []
+    audits = []
+    revoked_users = []
+
+    class DummyTx:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    jti = "sess-admin-1"
+    monkeypatch.setattr(session_repo, "create_session", lambda **kw: {"jti": kw["jti"]})
+    monkeypatch.setattr(session_repo, "find_session_by_jti", lambda val, conn=None: {"id": "s1", "jti": jti, "userId": primary_admin["id"], "revokedAt": None, "expiresAt": utc_now_naive() + timedelta(days=1)} if val == jti else None)
+    monkeypatch.setattr("app.blueprints.portal_bp.transaction", lambda: DummyTx())
+    monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: dict(store[uid]) if uid in store else None)
+    monkeypatch.setattr(user_repo, "count_admins", lambda conn=None, lock=False: sum(1 for u in store.values() if u["role"] == "ADMIN"))
+
+    def fake_update(uid, upd, conn=None):
+        store[uid].update(upd)
+        return dict(store[uid])
+
+    monkeypatch.setattr(user_repo, "update_user_by_id", fake_update)
+    monkeypatch.setattr("app.blueprints.portal_bp.load_full_user_by_id", lambda uid: dict(store[uid]))
+    monkeypatch.setattr(session_repo, "find_signup_verification_by_email", lambda email, conn=None, lock=False: dict(verifications[email]) if email in verifications else None)
+
+    def fake_upsert(email, otp_hash, expires_at, conn=None):
+        verifications[email] = {
+            "id": "ver-" + email,
+            "email": email,
+            "otpHash": otp_hash,
+            "attempts": 0,
+            "expiresAt": expires_at,
+            "updatedAt": utc_now_naive() - timedelta(seconds=60),
+        }
+        return dict(verifications[email])
+
+    def fake_inc_attempts(vid, conn=None):
+        for k, v in verifications.items():
+            if v["id"] == vid:
+                v["attempts"] += 1
+                return 1
+        return 0
+
+    def fake_del_ver(vid, conn=None):
+        for k in list(verifications.keys()):
+            if verifications[k]["id"] == vid:
+                del verifications[k]
+                return 1
+        return 0
+
+    monkeypatch.setattr(session_repo, "upsert_signup_verification", fake_upsert)
+    monkeypatch.setattr(session_repo, "increment_signup_verification_attempts", fake_inc_attempts)
+    monkeypatch.setattr(session_repo, "delete_signup_verification_by_id", fake_del_ver)
+    monkeypatch.setattr(session_repo, "revoke_active_sessions_for_user", lambda uid, conn=None: revoked_users.append(uid) or 2)
+    monkeypatch.setattr(activity_repo, "create_activity", lambda **kw: audits.append(kw))
+
+    with flask_app.test_request_context():
+        import uuid
+        monkeypatch.setattr(uuid, "uuid4", lambda: type("U", (), {"hex": jti})())
+        token = create_session_for_user(primary_admin)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Direct PATCH role bypass is blocked
+    bypass = tc.patch(f"/api/auth/admin/students/{target_user['id']}", json={"role": "ADMIN"}, headers=headers)
+    assert bypass.status_code == 403
+    assert store[target_user["id"]]["role"] == "STUDENT"
+
+    # 2. Cannot alter primary Super Admin
+    prot = tc.post(f"/api/auth/admin/users/{primary_admin['id']}/role/request-otp", json={"action": "REVOKE_ADMIN", "confirmed": True}, headers=headers)
+    assert prot.status_code == 403
+
+    # 3. Email failure must prevent OTP creation or role change
+    monkeypatch.setattr("app.blueprints.portal_bp.send_brevo_email", lambda **kw: {"sent": False, "reason": "IP rejected"})
+    fail_req = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/request-otp", json={"action": "GRANT_ADMIN", "confirmed": True}, headers=headers)
+    assert fail_req.status_code == 502
+    assert fail_req.get_json()["emailSent"] is False
+    assert f"role_otp:GRANT_ADMIN:{target_user['id']}" not in verifications
+
+    # 4. Require confirmation flag
+    no_conf = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/request-otp", json={"action": "GRANT_ADMIN", "confirmed": False}, headers=headers)
+    assert no_conf.status_code == 400
+
+    # 5. Successful OTP send (OTP never in JSON response)
+    def capture_email(**kw):
+        sent_emails.append(kw)
+        return {"sent": True, "messageId": "msg-1"}
+
+    monkeypatch.setattr("app.blueprints.portal_bp.send_brevo_email", capture_email)
+    ok_req = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/request-otp", json={"action": "GRANT_ADMIN", "confirmed": True}, headers=headers)
+    assert ok_req.status_code == 200
+    body = ok_req.get_json()
+    assert body["sent"] is True
+    assert body["emailSent"] is True
+    assert "otp" not in json.dumps(body).lower() or "otp" in body["message"].lower()
+    # Extract OTP only from captured outbound Brevo email text
+    otp_code = [w.strip(".") for w in sent_emails[-1]["text_content"].split() if w.strip(".").isdigit() and len(w.strip(".")) == 6][0]
+    assert otp_code not in json.dumps(body)
+
+    # 6. Wrong OTP does not change role
+    bad_ver = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": "000000"}, headers=headers)
+    assert bad_ver.status_code == 400
+    assert store[target_user["id"]]["role"] == "STUDENT"
+
+    # 7. Valid OTP promotes user to ADMIN, clears verification (single use), revokes old sessions, writes audit
+    good_ver = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": otp_code}, headers=headers)
+    assert good_ver.status_code == 200
+    assert store[target_user["id"]]["role"] == "ADMIN"
+    assert store[target_user["id"]].get("adminUserId") is None
+    assert target_user["id"] in revoked_users
+    assert any("GRANT_ADMIN" in a["description"] for a in audits)
+
+    # 8. OTP reuse rejected
+    reuse_ver = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": otp_code}, headers=headers)
+    assert reuse_ver.status_code == 400
+
+    # 9. Revoke Admin via OTP + session revocation
+    req_rev = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/request-otp", json={"action": "REVOKE_ADMIN", "confirmed": True}, headers=headers)
+    assert req_rev.status_code == 200
+    rev_otp = [w.strip(".") for w in sent_emails[-1]["text_content"].split() if w.strip(".").isdigit() and len(w.strip(".")) == 6][0]
+    revoked_users.clear()
+    ver_rev = tc.post(f"/api/auth/admin/users/{target_user['id']}/role/verify-otp", json={"action": "REVOKE_ADMIN", "otp": rev_otp}, headers=headers)
+    assert ver_rev.status_code == 200
+    assert store[target_user["id"]]["role"] == "STUDENT"
+    assert target_user["id"] in revoked_users
+    assert any("REVOKE_ADMIN" in a["description"] for a in audits)
+
+
+def test_role_otp_expiry_and_brute_force_lockout(client, monkeypatch):
+    tc, flask_app = client
+    admin = _make_user(uid="6b313fb74e064a12de8d47aa", student_id="AdminSK4679", admin_user_id="AdminSK4679", role="ADMIN", email="skclassess1@gmail.com")
+    stu = _make_user(uid="6b313fb74e064a12de8d47bb", student_id="SKS-9001-2026", role="STUDENT", email="ui.test.student@example.com")
+    ver = {
+        "id": "v1",
+        "email": f"role_otp:GRANT_ADMIN:{stu['id']}",
+        "otpHash": hash_reset_token("654321"),
+        "attempts": 0,
+        "expiresAt": utc_now_naive() + timedelta(minutes=5),
+    }
+
+    class DummyTx:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    headers, _ = _mock_auth_session(monkeypatch, flask_app, admin)
+    monkeypatch.setattr("app.blueprints.portal_bp.transaction", lambda: DummyTx())
+    monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: admin if uid == admin["id"] else stu)
+    monkeypatch.setattr(session_repo, "find_signup_verification_by_email", lambda em, conn=None, lock=False: dict(ver) if em == ver["email"] else None)
+
+    def inc_att(vid, conn=None):
+        ver["attempts"] += 1
+        return 1
+
+    monkeypatch.setattr(session_repo, "increment_signup_verification_attempts", inc_att)
+
+    for i in range(4):
+        r = tc.post(f"/api/auth/admin/users/{stu['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": "111111"}, headers=headers)
+        assert r.status_code == 400
+    r5 = tc.post(f"/api/auth/admin/users/{stu['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": "111111"}, headers=headers)
+    assert r5.status_code == 429
+
+    # Even right OTP is blocked after lockout
+    r6 = tc.post(f"/api/auth/admin/users/{stu['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": "654321"}, headers=headers)
+    assert r6.status_code == 429
+
+    # Expired OTP rejected
+    ver["attempts"] = 0
+    ver["expiresAt"] = utc_now_naive() - timedelta(seconds=1)
+    r_exp = tc.post(f"/api/auth/admin/users/{stu['id']}/role/verify-otp", json={"action": "GRANT_ADMIN", "otp": "654321"}, headers=headers)
+    assert r_exp.status_code == 400
+
+
+def test_brevo_email_failures_fail_closed_across_auth_endpoints(client, monkeypatch):
+    tc, flask_app = client
+    stu = _make_user(uid="stu_brevo", student_id="SKS-0002-2026", role="STUDENT", email="s@example.com")
+    adm = _make_user(uid="adm_brevo", student_id="AdminSK4679", admin_user_id="AdminSK4679", role="ADMIN", email="skclassess1@gmail.com")
+    created_tokens = []
+
+    monkeypatch.setattr("app.blueprints.auth_bp.send_brevo_email", lambda **kw: {"sent": False, "reason": "Unauthorized IP"})
+    monkeypatch.setattr("app.blueprints.auth_bp._check_registration_duplicates", lambda d: None)
+    monkeypatch.setattr(session_repo, "upsert_signup_verification", lambda *a, **kw: created_tokens.append("signup"))
+    monkeypatch.setattr(user_repo, "find_by_login_identifier", lambda raw, **kw: stu)
+    monkeypatch.setattr(user_repo, "find_by_email", lambda em, **kw: adm)
+    monkeypatch.setattr("app.blueprints.auth_bp.ensure_dedicated_admin_account", lambda: None)
+    monkeypatch.setattr(session_repo, "create_password_reset_token", lambda **kw: created_tokens.append("reset"))
+
+    r_reg = tc.post("/api/auth/register/send-otp", json={
+        "firstName": "A", "lastName": "B", "name": "A B",
+        "dob": "2002-01-01", "email": "newstu@example.com",
+        "phone": "9820012345", "password": "Password123", "confirmPassword": "Password123",
+    })
+    assert r_reg.status_code == 502
+    assert r_reg.get_json()["sent"] is False
+    assert r_reg.get_json()["emailSent"] is False
+    assert "devOtp" not in r_reg.get_json()
+
+    r_fp = tc.post("/api/auth/forgot-password", json={"identifier": "s@example.com"})
+    assert r_fp.status_code == 502
+    assert r_fp.get_json()["emailSent"] is False
+    assert "devOtp" not in r_fp.get_json()
+    assert "devResetToken" not in r_fp.get_json()
+
+    r_afp = tc.post("/api/auth/admin/forgot-password", json={"email": "skclassess1@gmail.com"})
+    assert r_afp.status_code == 502
+    assert r_afp.get_json()["sent"] is False
+    assert created_tokens == []
+
+
+def test_google_oauth_state_signing_and_tamper_rejection(client, monkeypatch):
+    tc, flask_app = client
+    monkeypatch.setattr(flask_app.config["SETTINGS"], "google_client_id", "test-client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(flask_app.config["SETTINGS"], "google_client_secret", "test-secret")
+
+    # Fetch URL sets signed state & cookie
+    r_url = tc.get("/api/auth/google/url?origin=http://127.0.0.1:5000")
+    assert r_url.status_code == 200
+    payload = r_url.get_json()
+    assert "accounts.google.com/o/oauth2/v2/auth" in payload["url"]
+    assert ":3000" not in payload["redirectUri"]
+    assert any("sk_oauth_state=" in c for c in r_url.headers.getlist("Set-Cookie"))
+
+    # Missing or tampered state fails closed
+    r_bad1 = tc.get("/api/auth/google/callback?code=fake")
+    assert r_bad1.status_code == 302
+    assert "error=google_invalid_state" in r_bad1.headers["Location"]
+
+    r_bad2 = tc.get("/api/auth/google/callback?code=fake&state=tampered.state")
+    assert r_bad2.status_code == 302
+    assert "error=google_invalid_state" in r_bad2.headers["Location"]
+
+
+def test_chatbot_no_dummy_fallback_and_real_groq_error_handling(client, monkeypatch):
+    tc, flask_app = client
+    from app.blueprints import chatbot_bp
+    assert not hasattr(chatbot_bp, "_build_fallback_reply")
+
+    monkeypatch.setattr(chat_repo, "find_chat_session_by_session_id", lambda sid: None)
+
+    # Missing Groq API key -> 503 JSON, no fake reply
+    monkeypatch.setattr(flask_app.config["SETTINGS"], "groq_api_key", "")
+    r_nokey = tc.post("/api/chatbot/message", json={"sessionId": "s1", "message": "What is binary search?"})
+    assert r_nokey.status_code == 503
+    assert "reply" not in r_nokey.get_json()
+
+    r_stream_nokey = tc.post("/api/chatbot/stream", json={"sessionId": "s1", "message": "Hi"})
+    assert r_stream_nokey.status_code == 503
+
+    # Upstream Groq timeout -> 504
+    monkeypatch.setattr(flask_app.config["SETTINGS"], "groq_api_key", "gsk_test_key_placeholder")
+    monkeypatch.setattr(chatbot_bp, "_resolve_working_model", lambda key: "openai/gpt-oss-20b")
+    monkeypatch.setattr(requests, "post", lambda *a, **kw: (_ for _ in ()).throw(requests.Timeout("timeout")))
+    r_timeout = tc.post("/api/chatbot/message", json={"sessionId": "s1", "message": "Explain loops"})
+    assert r_timeout.status_code == 504
+
+    # Success Groq response forwards reasoning_effort="low" for gpt-oss
+    captured_json = {}
+    saved_msgs = []
+
+    class FakeResp:
+        ok = True
+        status_code = 200
+        def json(self):
+            return {"choices": [{"message": {"content": "Binary search runs in O(log n)."}}]}
+
+    def fake_post(url, **kw):
+        captured_json.update(kw.get("json") or {})
+        return FakeResp()
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(chat_repo, "append_messages_with_ownership", lambda **kw: saved_msgs.append(kw))
+    r_ok = tc.post("/api/chatbot/message", json={"sessionId": "s1", "message": "Explain binary search"})
+    assert r_ok.status_code == 200
+    assert r_ok.get_json()["reply"] == "Binary search runs in O(log n)."
+    assert captured_json.get("reasoning_effort") == "low"
+    assert len(saved_msgs) == 1
+
+
+def test_admission_and_contact_brevo_honesty_and_status(client, monkeypatch):
+    tc, flask_app = client
+    from app.blueprints import admission_bp, contact_bp
+    from app.repositories import admission_repo, contact_enquiry_repo
+
+    class DummyTx:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    monkeypatch.setattr(admission_bp, "transaction", lambda: DummyTx())
+    monkeypatch.setattr(contact_bp, "transaction", lambda: DummyTx())
+    monkeypatch.setattr(admission_repo, "find_recent_duplicate_admission", lambda **kw: None)
+    monkeypatch.setattr(admission_repo, "generate_next_application_id", lambda conn=None: "APP99999")
+    monkeypatch.setattr(admission_repo, "create_admission", lambda fields, conn=None: dict(fields, id="adm_r1", submittedAt=utc_now_naive()))
+    monkeypatch.setattr(activity_repo, "create_activity", lambda **kw: None)
+    monkeypatch.setattr(admission_bp, "send_brevo_email", lambda **kw: {"sent": False, "reason": "IP rejected by Brevo"})
+
+    r_adm = tc.post("/api/admission/apply", json={
+        "fullName": "Riya Verma",
+        "fatherName": "Rajesh Verma",
+        "dob": "2004-05-10",
+        "gender": "Female",
+        "email": "riya.verma@example.com",
+        "mobile": "9820012345",
+        "address": "Panvel Sector 4, Navi Mumbai",
+        "city": "Panvel",
+        "state": "Maharashtra",
+        "pincode": "410206",
+        "course": "Full Stack",
+        "batchTiming": "Evening",
+        "education": "BSc IT",
+    })
+    assert r_adm.status_code == 201
+    adm_json = r_adm.get_json()
+    assert adm_json["emailSent"] is False
+    assert adm_json["ownerNotified"] is False
+    assert "Brevo" in adm_json["emailNotice"]
+
+    monkeypatch.setattr(contact_enquiry_repo, "find_recent_duplicate_enquiry", lambda **kw: None)
+    monkeypatch.setattr(
+        contact_enquiry_repo,
+        "create_enquiry",
+        lambda **kw: {"id": "6b313fb74e064a12de8d47cc", **{k: v for k, v in kw.items() if k != "conn"}},
+    )
+    monkeypatch.setattr(contact_bp, "send_brevo_email", lambda **kw: {"sent": False, "reason": "IP rejected"})
+
+    r_enq = tc.post("/api/enquiry", json={
+        "name": "Kabir",
+        "email": "kabir@example.com",
+        "phone": "9820012345",
+        "subject": "Batch info",
+        "message": "Please share weekend batch timing details.",
+    })
+    assert r_enq.status_code == 201
+    enq_json = r_enq.get_json()
+    assert enq_json["ownerNotified"] is False
+    assert enq_json["emailSent"] is False
+    assert "Brevo" in enq_json["message"]
+
