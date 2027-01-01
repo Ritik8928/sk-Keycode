@@ -77,13 +77,14 @@
     });
   }
 
-  // Restore Google button to its original state
+  // Restore Google button to its original state without clobbering existing markup
   function resetGoogleButton(btnEl) {
     if (!btnEl) return;
 
     btnEl.disabled = false;
-    btnEl.innerHTML =
-      btnEl.dataset.origHtml || 'Continue with Google';
+    if (btnEl.dataset.origHtml) {
+      btnEl.innerHTML = btnEl.dataset.origHtml;
+    }
   }
 
   // Reload page only when restored from browser Back / Forward cache
@@ -96,6 +97,9 @@
     var googleBtn = document.getElementById('login-google-btn');
 
     if (googleBtn) {
+      if (!googleBtn.dataset.origHtml && !googleBtn.disabled) {
+        googleBtn.dataset.origHtml = googleBtn.innerHTML;
+      }
       resetGoogleButton(googleBtn);
     }
 
@@ -104,8 +108,10 @@
 
   async function launchGoogleOAuth(btnEl, redirectPath) {
     if (btnEl) {
+      if (!btnEl.dataset.origHtml && !btnEl.disabled) {
+        btnEl.dataset.origHtml = btnEl.innerHTML;
+      }
       btnEl.disabled = true;
-      btnEl.dataset.origHtml = btnEl.innerHTML;
       btnEl.textContent = 'Connecting to Google...';
       pendingGoogleButton = btnEl;
     }

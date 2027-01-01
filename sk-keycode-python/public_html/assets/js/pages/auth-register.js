@@ -7,6 +7,12 @@
   var cooldown = 0;
   var cooldownTimer = null;
 
+  function safeInternalRedirect(candidate) {
+    var raw = String(candidate || '').trim();
+    if (raw.charAt(0) === '/' && raw.indexOf('//') !== 0) return raw;
+    return '';
+  }
+
   function renderPanelWave() {
     global.SKAuthUI.renderWavePanel(
       'reg-wave-mount',
@@ -134,6 +140,17 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    var params = new URLSearchParams(global.location.search);
+    var redirectTo = safeInternalRedirect(params.get('redirect'));
+    var reason = params.get('reason') || '';
+    var loginLink = document.getElementById('reg-login-link');
+    if (loginLink && redirectTo) {
+      var lq = new URLSearchParams();
+      lq.set('redirect', redirectTo);
+      if (reason) lq.set('reason', reason);
+      loginLink.href = '/auth/login?' + lq.toString();
+    }
+
     renderPanelWave();
     var dobEl = document.getElementById('reg-dob');
     if (dobEl) dobEl.max = new Date().toISOString().slice(0, 10);
@@ -189,7 +206,7 @@
         });
         global.SKAuth.setAuth(data.user, data.token || '');
         global.SKToast.success('Email verified! Your Personal Student ID is ' + data.user.studentId);
-        global.location.assign('/portfolio/' + encodeURIComponent(data.user.studentId));
+        global.location.assign(redirectTo || ('/portfolio/' + encodeURIComponent(data.user.studentId)));
       } catch (err) {
         global.SKToast.error(err && err.message ? err.message : 'Verification failed.');
       } finally {

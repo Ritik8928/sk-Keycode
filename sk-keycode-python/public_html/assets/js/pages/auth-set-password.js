@@ -29,9 +29,11 @@
       return;
     }
 
-    var skipDest = user.role === 'ADMIN'
-      ? '/admin'
-      : (user.studentId ? '/portfolio/' + encodeURIComponent(user.studentId) : (nextPath || '/notes'));
+    var skipDest = nextPath || (
+      user.role === 'ADMIN'
+        ? '/admin'
+        : (user.studentId ? '/portfolio/' + encodeURIComponent(user.studentId) : '/notes')
+    );
 
     content.innerHTML =
       '<h1 class="auth-title">Set New Password</h1>' +
@@ -49,7 +51,7 @@
         '<div class="auth-field"><label class="auth-label" for="sp-cpw">Confirm New Password</label>' +
         '<input id="sp-cpw" type="password" required minlength="6" class="auth-input" placeholder="Re-enter your new password" /></div>' +
         '<button type="submit" class="auth-submit-btn" id="sp-submit">Save Password &amp; Continue</button>' +
-        '<a href="' + e(skipDest) + '" style="text-align:center;font-size:0.82rem;color:#475569;padding-top:4px">Skip for now &amp; open Profile</a>' +
+        '<a href="' + e(skipDest) + '" style="text-align:center;font-size:0.82rem;color:#475569;padding-top:4px">' + (nextPath ? 'Skip for now &amp; continue' : 'Skip for now &amp; open Profile') + '</a>' +
       '</form>';
 
     global.SKAuthUI.bindEyeToggle('sp-eye', ['sp-pw', 'sp-cpw']);

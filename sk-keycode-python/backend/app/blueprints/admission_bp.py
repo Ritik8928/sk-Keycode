@@ -1,6 +1,7 @@
 """Admissions (Join Us) blueprint with sequential APP##### IDs and HMAC receipt verification."""
 
 from datetime import timedelta
+from functools import wraps
 import hashlib
 import hmac
 import re
@@ -9,10 +10,13 @@ from flask import Blueprint, current_app, g, jsonify, request
 from ..db import get_connection_status, is_duplicate_entry_error, transaction
 from ..repositories import activity_repo, admission_repo
 from ..utils.auth_middleware import (
+    AccountStatusError,
+    SessionServiceUnavailableError,
     authenticate_token,
     get_session_secret,
     optional_auth,
     require_admin,
+    verify_request_session,
 )
 from ..utils.brevo_mailer import escape_html, send_brevo_email
 from ..utils.ids import to_dt_or_none, utc_now_naive
@@ -51,9 +55,31 @@ def admission_health():
     return jsonify({"status": "ok", "service": "admission-service", "database": get_connection_status()})
 
 
+def _require_enquiry_auth(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            auth_user = verify_request_session()
+        except AccountStatusError as exc:
+            return jsonify({"error": str(exc)}), 403
+        except SessionServiceUnavailableError as exc:
+            return jsonify({"error": str(exc)}), 503
+        if not auth_user or not auth_user.get("userId"):
+            return jsonify(
+                {
+                    "error": "Please log in to submit your enquiry.",
+                    "requiresAuth": True,
+                }
+            ), 401
+        g.current_user = auth_user
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
 @admission_bp.post("/api/admission/apply")
+@_require_enquiry_auth
 @_admission_limiter.decorator()
-@optional_auth
 def apply_admission():
     body = request.get_json(silent=True) or {}
     full_name = str(body.get("fullName") or "").strip()
@@ -113,7 +139,7 @@ def apply_admission():
             {"error": f"Application {recent_dup['applicationId']} was already submitted just now."}
         ), 409
 
-    req_user = getattr(g, "current_user", None)
+    req_user = g.current_user
     created = None
     for attempt in range(5):
         try:
@@ -122,7 +148,7 @@ def apply_admission():
                 app_row = admission_repo.create_admission(
                     {
                         "applicationId": app_id,
-                        "submittedByUserId": (req_user or {}).get("userId"),
+                        "submittedByUserId": req_user["userId"],
                         "fullName": full_name,
                         "fatherName": father_name,
                         "motherName": mother_name,
@@ -148,8 +174,8 @@ def apply_admission():
                     activity_type="ADMISSION_SUBMITTED",
                     description=f"New Join Us application {app_row['applicationId']} submitted by {app_row['fullName']} ({app_row['course']})",
                     related_record_id=app_row["id"],
-                    actor_user_id=(req_user or {}).get("userId"),
-                    actor_role=(req_user or {}).get("role") or "SYSTEM",
+                    actor_user_id=req_user["userId"],
+                    actor_role=req_user.get("role") or "STUDENT",
                     conn=conn,
                 )
                 created = app_row

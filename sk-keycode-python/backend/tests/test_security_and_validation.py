@@ -87,6 +87,7 @@ def test_protected_endpoints_fail_closed_when_unauthenticated():
         ("GET", "/api/progress/me"),
         ("POST", "/api/editor/run"),
         ("POST", "/api/practice/submit"),
+        ("POST", "/api/admission/apply"),
     ):
         resp = client.open(path, method=method, json={})
         assert resp.status_code == 401

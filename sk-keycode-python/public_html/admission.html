@@ -22,10 +22,14 @@
       <p style="color:var(--text-secondary);font-size:0.94rem">Complete all 3 steps to receive your instant Application ID (APP#####) and downloadable A4 receipt PDF.</p>
     </div>
 
-    <div class="adm-stepper" id="adm-stepper"></div>
-    <div class="adm-progress-track"><div class="adm-progress-fill" id="adm-progress-fill" style="width:33.33%"></div></div>
+    <div class="adm-stepper sk-hidden" id="adm-stepper"></div>
+    <div class="adm-progress-track sk-hidden" id="adm-progress-track"><div class="adm-progress-fill" id="adm-progress-fill" style="width:33.33%"></div></div>
 
-    <form class="adm-card" id="adm-form">
+    <div class="adm-card" id="adm-auth-gate" style="text-align:center;padding:34px 24px">
+      <p style="color:var(--text-secondary);font-size:0.94rem">Verifying your account session...</p>
+    </div>
+
+    <form class="adm-card sk-hidden" id="adm-form">
       <div id="adm-step-body"></div>
 
       <div class="adm-actions">

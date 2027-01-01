@@ -38,6 +38,26 @@
     ],
   };
 
+  function getEnquiryLoginUrl() {
+    return '/auth/login?redirect=' + encodeURIComponent('/admission') + '&reason=enquiry_login_required';
+  }
+
+  function isProtectedEnquiryAnchor(anchor) {
+    if (!anchor) return false;
+    if (anchor.classList && anchor.classList.contains('sk-whatsapp-fab')) {
+      return true;
+    }
+    var rawHref = anchor.getAttribute('href') || '';
+    if (!rawHref || rawHref.charAt(0) === '#') return false;
+    try {
+      var parsed = new URL(rawHref, global.location.origin);
+      if (parsed.origin !== global.location.origin) return false;
+      return parsed.pathname === '/admission' || parsed.pathname === '/admission.html' || parsed.pathname === '/admission/';
+    } catch (_) {
+      return false;
+    }
+  }
+
   function currentPath() {
     return (global.location && global.location.pathname) || '/';
   }
@@ -512,8 +532,8 @@
         '</a>';
     }
 
-    // Floating Chat Widget (available across portal except full-page /chatbot)
-    if (!onChatbotPage) {
+    // Floating Chat Widget (available across portal except full-page /chatbot and Admin Console)
+    if (!onChatbotPage && !onAdminPage) {
       if (state.chatOpen) {
         html +=
           '<div class="sk-chat-panel" id="sk-widget-panel">' +
@@ -824,6 +844,35 @@
           renderHeader();
         }
       }
+
+      if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) {
+        return;
+      }
+      var anchor = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+      if (!isProtectedEnquiryAnchor(anchor)) return;
+
+      var snap = global.SKAuth.getState();
+      if (snap && snap.user) return;
+
+      ev.preventDefault();
+      if (snap && snap.hydrated) {
+        global.location.assign(getEnquiryLoginUrl());
+        return;
+      }
+
+      var targetHref = anchor.getAttribute('href') || '/admission';
+      var openBlank = anchor.getAttribute('target') === '_blank';
+      global.SKAuth.refreshSession().then(function (liveUser) {
+        if (liveUser) {
+          if (openBlank) {
+            global.open(targetHref, '_blank', 'noopener,noreferrer');
+          } else {
+            global.location.assign(targetHref);
+          }
+        } else {
+          global.location.assign(getEnquiryLoginUrl());
+        }
+      });
     });
 
     document.addEventListener('keydown', function (ev) {

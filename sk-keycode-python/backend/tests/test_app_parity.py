@@ -230,7 +230,7 @@ def test_practice_client_evaluation_tamper_resistance():
     assert _validate_client_evaluation({"results": [{"actual": "5"}]}, tcs) is None
 
 
-def test_validation_guards_across_blueprints():
+def test_validation_guards_across_blueprints(monkeypatch):
     app = create_app(_test_settings(False))
     client = app.test_client()
 
@@ -238,7 +238,16 @@ def test_validation_guards_across_blueprints():
     r_reg = client.post("/api/auth/register", json={"name": "A", "email": "a@b.com"})
     assert r_reg.status_code == 400
 
-    # Admission validates PIN and mobile
+    # Join Us / Admission rejects unauthenticated callers
+    r_adm_unauth = client.post("/api/admission/apply", json={"fullName": "A", "fatherName": "B"})
+    assert r_adm_unauth.status_code == 401
+    assert "log in" in r_adm_unauth.get_json()["error"].lower()
+
+    # Authenticated admission validates PIN, mobile, and required fields
+    monkeypatch.setattr(
+        "app.blueprints.admission_bp.verify_request_session",
+        lambda: {"userId": "u1", "id": "u1", "studentId": "SKS-0001-2026", "role": "STUDENT", "status": "ACTIVE"},
+    )
     r_adm = client.post("/api/admission/apply", json={"fullName": "A", "fatherName": "B"})
     assert r_adm.status_code == 400
 

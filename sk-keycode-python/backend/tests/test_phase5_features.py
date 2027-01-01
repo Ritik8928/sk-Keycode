@@ -380,8 +380,8 @@ def test_google_oauth_state_signing_and_tamper_rejection(client, monkeypatch):
     monkeypatch.setattr(flask_app.config["SETTINGS"], "google_client_id", "test-client-id.apps.googleusercontent.com")
     monkeypatch.setattr(flask_app.config["SETTINGS"], "google_client_secret", "test-secret")
 
-    # Fetch URL sets signed state & cookie
-    r_url = tc.get("/api/auth/google/url?origin=http://127.0.0.1:5000")
+    # Fetch URL sets signed state & cookie (and preserves safe internal redirect)
+    r_url = tc.get("/api/auth/google/url?origin=http://127.0.0.1:5000&redirect=/admission")
     assert r_url.status_code == 200
     payload = r_url.get_json()
     assert "accounts.google.com/o/oauth2/v2/auth" in payload["url"]
@@ -461,7 +461,9 @@ def test_admission_and_contact_brevo_honesty_and_status(client, monkeypatch):
     monkeypatch.setattr(activity_repo, "create_activity", lambda **kw: None)
     monkeypatch.setattr(admission_bp, "send_brevo_email", lambda **kw: {"sent": False, "reason": "IP rejected by Brevo"})
 
-    r_adm = tc.post("/api/admission/apply", json={
+    stu = _make_user(uid="stu_adm_01", student_id="REG-0010-2026", role="STUDENT", email="riya.verma@example.com")
+    headers, jti = _mock_auth_session(monkeypatch, flask_app, stu)
+    valid_admission_body = {
         "fullName": "Riya Verma",
         "fatherName": "Rajesh Verma",
         "dob": "2004-05-10",
@@ -475,12 +477,27 @@ def test_admission_and_contact_brevo_honesty_and_status(client, monkeypatch):
         "course": "Full Stack",
         "batchTiming": "Evening",
         "education": "BSc IT",
-    })
+    }
+
+    # Unauthenticated Join Us submission must be rejected with 401
+    r_adm_guest = tc.post("/api/admission/apply", json=valid_admission_body)
+    assert r_adm_guest.status_code == 401
+    assert r_adm_guest.get_json()["error"] == "Please log in to submit your enquiry."
+
+    # Authenticated submission preserves APP##### generation & submittedByUserId
+    r_adm = tc.post("/api/admission/apply", headers=headers, json=valid_admission_body)
     assert r_adm.status_code == 201
     adm_json = r_adm.get_json()
+    assert adm_json["applicationId"] == "APP99999"
+    assert adm_json["application"]["submittedByUserId"] == stu["id"]
     assert adm_json["emailSent"] is False
     assert adm_json["ownerNotified"] is False
     assert "Brevo" in adm_json["emailNotice"]
+
+    # After logout/session revocation, submission is immediately rejected
+    monkeypatch.setattr(session_repo, "find_session_by_jti", lambda val, conn=None: {"id": "sess-1", "jti": jti, "userId": stu["id"], "revokedAt": utc_now_naive(), "expiresAt": utc_now_naive() + timedelta(days=1)})
+    r_adm_after_logout = tc.post("/api/admission/apply", headers=headers, json=valid_admission_body)
+    assert r_adm_after_logout.status_code == 401
 
     monkeypatch.setattr(contact_enquiry_repo, "find_recent_duplicate_enquiry", lambda **kw: None)
     monkeypatch.setattr(

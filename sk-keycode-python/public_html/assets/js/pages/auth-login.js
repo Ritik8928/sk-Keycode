@@ -12,6 +12,18 @@
     return '';
   }
 
+  function setLoginNotice(msg) {
+    var box = document.getElementById('login-notice-banner');
+    if (!box) return;
+    if (msg) {
+      box.textContent = String(msg);
+      box.classList.remove('sk-hidden');
+    } else {
+      box.textContent = '';
+      box.classList.add('sk-hidden');
+    }
+  }
+
   function setLoginError(msg) {
     var box = document.getElementById('login-error-banner');
     if (!box) return;
@@ -71,6 +83,19 @@
     var params = new URLSearchParams(global.location.search);
     if (params.get('mode') === 'admin') mode = 'admin';
     var redirectTo = safeInternalRedirect(params.get('redirect'));
+    var reason = params.get('reason') || '';
+
+    if (reason === 'enquiry_login_required' || (redirectTo && redirectTo.indexOf('/admission') === 0)) {
+      setLoginNotice('Please log in to submit your enquiry.');
+    }
+
+    var regLink = document.getElementById('login-register-link');
+    if (regLink && redirectTo) {
+      var rq = new URLSearchParams();
+      rq.set('redirect', redirectTo);
+      if (reason) rq.set('reason', reason);
+      regLink.href = '/auth/register?' + rq.toString();
+    }
 
     var oauthErr = params.get('error');
     if (oauthErr) {

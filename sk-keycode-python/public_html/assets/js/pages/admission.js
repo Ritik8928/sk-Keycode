@@ -3,6 +3,8 @@
   'use strict';
 
   var DRAFT_KEY = 'sk-keycode-admission-draft';
+  var LOGIN_REDIRECT_URL = '/auth/login?redirect=' + encodeURIComponent('/admission') + '&reason=enquiry_login_required';
+  var LOGIN_REQUIRED_MSG = 'Please log in to submit your enquiry.';
   var e = global.SKApi.escapeHtml;
 
   var DEFAULT_DRAFT = {
@@ -33,6 +35,36 @@
   var step = 1;
   var draft = loadDraft();
   var submitting = false;
+  var formMounted = false;
+  var redirectingToLogin = false;
+
+  function setFormVisibility(visible) {
+    var gate = document.getElementById('adm-auth-gate');
+    var stepper = document.getElementById('adm-stepper');
+    var track = document.getElementById('adm-progress-track');
+    var form = document.getElementById('adm-form');
+    if (gate) gate.classList.toggle('sk-hidden', visible);
+    if (stepper) stepper.classList.toggle('sk-hidden', !visible);
+    if (track) track.classList.toggle('sk-hidden', !visible);
+    if (form) form.classList.toggle('sk-hidden', !visible);
+  }
+
+  function lockAndRedirectToLogin() {
+    formMounted = false;
+    setFormVisibility(false);
+    var gate = document.getElementById('adm-auth-gate');
+    if (gate) {
+      gate.innerHTML =
+        '<h2 style="font-family:var(--font-jakarta);font-size:1.15rem;margin-bottom:8px;color:var(--text-primary)">' + e(LOGIN_REQUIRED_MSG) + '</h2>' +
+        '<p style="color:var(--text-secondary);font-size:0.9rem;margin-bottom:18px">Redirecting you to the SK KeyCode Sign In page...</p>' +
+        '<a href="' + e(LOGIN_REDIRECT_URL) + '" class="sk-submit-btn" style="display:inline-flex;max-width:240px;margin:0 auto">Sign In to Continue</a>';
+    }
+    if (!redirectingToLogin) {
+      redirectingToLogin = true;
+      global.SKToast.info(LOGIN_REQUIRED_MSG);
+      global.location.replace(LOGIN_REDIRECT_URL);
+    }
+  }
 
   function loadDraft() {
     try {
@@ -222,8 +254,34 @@
     return true;
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
+  global.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+      global.location.reload();
+    }
+  });
+
+  document.addEventListener('DOMContentLoaded', async function () {
+    setFormVisibility(false);
+    var user = await global.SKAuth.refreshSession(true);
+    if (!user) {
+      lockAndRedirectToLogin();
+      return;
+    }
+
+    formMounted = true;
+    setFormVisibility(true);
     renderStepBody();
+
+    global.SKAuth.subscribe(function (snap) {
+      if (snap.isLoggingOut) {
+        formMounted = false;
+        setFormVisibility(false);
+        return;
+      }
+      if (snap.hydrated && !snap.user && formMounted) {
+        lockAndRedirectToLogin();
+      }
+    });
 
     document.getElementById('adm-prev-btn').onclick = function () {
       readFieldsIntoDraft();
@@ -298,6 +356,11 @@
         var url = '/admission/success?id=' + encodeURIComponent(appId) + (receiptToken ? '&token=' + encodeURIComponent(receiptToken) : '');
         global.location.assign(url);
       } catch (err) {
+        if (err && err.status === 401) {
+          global.SKAuth.clearAuth();
+          lockAndRedirectToLogin();
+          return;
+        }
         global.SKToast.error(err && err.message ? err.message : 'Failed to submit admission application.');
       } finally {
         submitting = false;
