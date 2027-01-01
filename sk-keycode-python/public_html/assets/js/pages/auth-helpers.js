@@ -1,5 +1,5 @@
 
-/* SK KeyCode — Shared Auth Helpers (Password Strength, Wave Artwork, Eye Toggles, Google OAuth) */
+/* SK KeyCode - Shared Auth Helpers (Password Strength, Wave Artwork, Eye Toggles, Google OAuth) */
 (function (global) {
   'use strict';
 
@@ -86,12 +86,15 @@
       btnEl.dataset.origHtml || 'Continue with Google';
   }
 
-  // Handle browser Back / Forward cache restoration
+  // Reset Google button after browser Back / Forward navigation
   global.addEventListener('pageshow', function () {
-    if (pendingGoogleButton) {
-      resetGoogleButton(pendingGoogleButton);
-      pendingGoogleButton = null;
+    var googleBtn = document.getElementById('login-google-btn');
+
+    if (googleBtn) {
+      resetGoogleButton(googleBtn);
     }
+
+    pendingGoogleButton = null;
   });
 
   async function launchGoogleOAuth(btnEl, redirectPath) {
