@@ -1331,9 +1331,19 @@ def google_oauth_callback():
 @authenticate_token
 def set_password():
     body = request.get_json(silent=True) or {}
-    new_pw = str(body.get("password") or body.get("newPassword") or "")
-    if not (6 <= len(new_pw) <= 128):
+    raw_pw = body.get("password") if body.get("password") is not None else body.get("newPassword")
+    new_pw = raw_pw if isinstance(raw_pw, str) else ""
+    if not new_pw.strip() or not (6 <= len(new_pw) <= 128):
         return jsonify({"error": "Password must be between 6 and 128 characters"}), 400
+    raw_cpw = (
+        body.get("confirmPassword")
+        if body.get("confirmPassword") is not None
+        else body.get("confirm_password")
+    )
+    if not isinstance(raw_cpw, str) or not raw_cpw:
+        return jsonify({"error": "Please confirm your new password"}), 400
+    if new_pw != raw_cpw:
+        return jsonify({"error": "Passwords do not match"}), 400
 
     user = user_repo.find_by_id(g.current_user["userId"])
     if not user:
@@ -1363,6 +1373,7 @@ def set_password():
     return jsonify(
         {
             "updated": True,
+            "needsPasswordSetup": False,
             "message": "New password saved! You can now sign in with either Google or your password.",
             "user": load_full_user_by_id(user["id"]),
         }
@@ -1453,7 +1464,13 @@ def get_session():
     full_user = load_full_user_by_id(req_user["userId"])
     if not full_user:
         return jsonify({"authenticated": False, "user": None})
-    return jsonify({"authenticated": True, "user": full_user})
+    return jsonify(
+        {
+            "authenticated": True,
+            "user": full_user,
+            "needsPasswordSetup": full_user.get("hasPassword") is False,
+        }
+    )
 
 
 @auth_bp.get("/api/auth/me")
@@ -1462,4 +1479,4 @@ def get_me():
     full_user = load_full_user_by_id(g.current_user["userId"])
     if not full_user:
         return jsonify({"error": "User not found"}), 404
-    return jsonify({"user": full_user})
+    return jsonify({"user": full_user, "needsPasswordSetup": full_user.get("hasPassword") is False})

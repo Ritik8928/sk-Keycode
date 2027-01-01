@@ -107,6 +107,7 @@ def verify_request_session() -> Optional[Dict[str, Any]]:
             "role": user["role"],
             "isSelfRegistered": bool(user.get("isSelfRegistered")),
             "isOfficialStudent": bool(user.get("isOfficialStudent")),
+            "hasPassword": user.get("hasPassword") is not False,
             "status": user["status"],
             "jti": jti,
         }
@@ -114,6 +115,34 @@ def verify_request_session() -> Optional[Dict[str, Any]]:
         raise
     except Exception as exc:
         raise SessionServiceUnavailableError("Session verification temporarily unavailable") from exc
+
+
+_PASSWORD_SETUP_ALLOWED_ENDPOINTS = frozenset(
+    {
+        "auth.get_me",
+        "auth.set_password",
+        "auth.logout",
+        "auth.get_session",
+    }
+)
+
+
+def needs_password_setup(auth_user: Optional[Dict[str, Any]]) -> bool:
+    """Return True only when an authenticated user explicitly has hasPassword=False."""
+    return bool(auth_user and auth_user.get("hasPassword") is False)
+
+
+def password_setup_required_response():
+    return (
+        jsonify(
+            {
+                "error": "Please set a new password to complete your account setup before continuing.",
+                "needsPasswordSetup": True,
+                "redirectTo": "/auth/set-password",
+            }
+        ),
+        403,
+    )
 
 
 def authenticate_token(fn: Callable) -> Callable:
@@ -127,6 +156,8 @@ def authenticate_token(fn: Callable) -> Callable:
             return jsonify({"error": str(exc)}), 503
         if not auth_user:
             return jsonify({"error": "Authentication required. Please log in."}), 401
+        if needs_password_setup(auth_user) and request.endpoint not in _PASSWORD_SETUP_ALLOWED_ENDPOINTS:
+            return password_setup_required_response()
         g.current_user = auth_user
         return fn(*args, **kwargs)
 

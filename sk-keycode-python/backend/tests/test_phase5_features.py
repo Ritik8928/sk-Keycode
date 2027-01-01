@@ -744,3 +744,201 @@ def test_admission_decision_notifications_approval_rejection_and_dedup(client, m
     r_read1 = tc.patch(f"/api/notifications/{n_ok['id']}/read")
     assert r_read1.status_code == 200
     assert r_read1.get_json()["unreadCount"] == 1
+
+
+def test_mandatory_password_setup_after_google_signup_no_skip(client, monkeypatch):
+    tc, flask_app = client
+    from app.utils.student_helpers import build_composed_user
+    import app.blueprints.auth_bp as auth_bp_mod
+
+    store = {}
+    revoked_calls = []
+
+    class DummyTx:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr("app.blueprints.auth_bp.transaction", lambda: DummyTx())
+    monkeypatch.setattr("app.blueprints.auth_bp.ensure_companion_docs", lambda u, extra=None, conn=None: None)
+    monkeypatch.setattr("app.blueprints.auth_bp.generate_next_registration_id", lambda conn=None: "S901")
+    monkeypatch.setattr("app.repositories.activity_repo.create_activity", lambda **kw: None)
+    monkeypatch.setattr(user_repo, "find_by_email", lambda email, conn=None: next((dict(u) for u in store.values() if u["email"] == email), None))
+    monkeypatch.setattr(
+        user_repo,
+        "find_by_login_identifier",
+        lambda ident, login_type=None, conn=None: next(
+            (
+                dict(u)
+                for u in store.values()
+                if u["email"] == ident.lower() or u["studentId"].upper() == ident.upper()
+            ),
+            None,
+        ),
+    )
+
+    def fake_create_user(doc, conn=None):
+        created = dict(doc, id="u_google_901", _id="u_google_901", createdAt=utc_now_naive(), updatedAt=utc_now_naive())
+        store[created["id"]] = created
+        return dict(created)
+
+    def fake_update_user(uid, upd, conn=None):
+        store[uid].update(upd)
+        return dict(store[uid])
+
+    monkeypatch.setattr(user_repo, "create_user", fake_create_user)
+    monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: dict(store[uid]) if uid in store else None)
+    monkeypatch.setattr(user_repo, "update_user_by_id", fake_update_user)
+    monkeypatch.setattr(user_repo, "load_user_related_data", lambda u, conn=None: {"user": u, "profile": {}, "portfolio": {}, "projects": [], "progress": None, "admission": {}})
+    monkeypatch.setattr(
+        session_repo,
+        "revoke_active_sessions_for_user",
+        lambda uid, except_jti=None, conn=None: revoked_calls.append((uid, except_jti)),
+    )
+
+    sessions = {}
+
+    def fake_create_session(**kw):
+        sessions[kw["jti"]] = {
+            "id": "s-" + kw["jti"],
+            "jti": kw["jti"],
+            "userId": kw["user_id"],
+            "revokedAt": None,
+            "expiresAt": kw["expires_at"],
+        }
+        return dict(sessions[kw["jti"]])
+
+    monkeypatch.setattr(session_repo, "create_session", fake_create_session)
+    monkeypatch.setattr(session_repo, "find_session_by_jti", lambda val, conn=None: sessions.get(val))
+    monkeypatch.setattr(
+        "app.blueprints.auth_bp.load_full_user_by_id",
+        lambda uid, conn=None: build_composed_user(store[str(uid)], {}, {}, [], None, {}) if str(uid) in store else None,
+    )
+
+    # Mock Google access_token login (new Google user created with hasPassword=False)
+    class FakeResp:
+        def __init__(self, payload, ok=True):
+            self._payload = payload
+            self.ok = ok
+            self.content = json.dumps(payload).encode("utf-8")
+        def json(self):
+            return self._payload
+
+    monkeypatch.setattr(
+        auth_bp_mod.requests,
+        "get",
+        lambda url, **kw: FakeResp(
+            {
+                "aud": flask_app.config["SETTINGS"].google_client_id,
+                "email": "new.google.user@example.com",
+                "email_verified": True,
+                "name": "New Google User",
+            }
+        ),
+    )
+
+    r_google = tc.post("/api/auth/google", json={"accessToken": "valid-google-access-token-123"})
+    assert r_google.status_code == 201
+    g_data = r_google.get_json()
+    assert g_data["isNewUser"] is True
+    assert g_data["needsPasswordSetup"] is True
+    assert g_data["user"]["hasPassword"] is False
+
+    # Verify OAuth authorization-code callback flow redirects new/unpassworded user to /auth/set-password
+    if flask_app.config["SETTINGS"].google_client_id and flask_app.config["SETTINGS"].google_client_secret:
+        r_url = tc.get("/api/auth/google/url?origin=http://127.0.0.1:5000&redirect=/admission")
+        assert r_url.status_code == 200
+        from urllib.parse import urlparse, parse_qs
+        state_val = parse_qs(urlparse(r_url.get_json()["url"]).query)["state"][0]
+        monkeypatch.setattr(
+            auth_bp_mod.requests,
+            "post",
+            lambda url, **kw: FakeResp({"id_token": "fake-google-id-token"}),
+        )
+        monkeypatch.setattr(
+            auth_bp_mod,
+            "_verify_google_id_token",
+            lambda raw_tok, cid: ({"email": "new.google.user@example.com", "name": "New Google User", "picture": ""}, None),
+        )
+        r_cb = tc.get(f"/api/auth/google/callback?code=auth-code-1&state={state_val}")
+        assert r_cb.status_code == 302
+        assert "/auth/set-password?next=%2Fadmission" in r_cb.headers.get("Location", "")
+
+    # Verify set-password frontend controller contains NO Skip link
+    sp_js_path = os.path.join(PY_ROOT_DIR, "public_html", "assets", "js", "pages", "auth-set-password.js")
+    with open(sp_js_path, "r", encoding="utf-8") as fh:
+        sp_js = fh.read()
+    assert "Skip for now" not in sp_js
+    assert "Save Password &amp; Continue" in sp_js
+
+    # Backend enforces set-password redirect on HTML portal/public pages while hasPassword is False
+    assert tc.get("/auth/set-password").status_code == 200
+    assert tc.get("/auth/login").status_code == 200
+    r_port_html = tc.get("/portfolio/S901")
+    assert r_port_html.status_code == 302
+    assert "/auth/set-password?next=/portfolio/S901" in r_port_html.headers.get("Location", "")
+    r_adm_html = tc.get("/admission")
+    assert r_adm_html.status_code == 302
+    assert "/auth/set-password?next=/admission" in r_adm_html.headers.get("Location", "")
+
+    # Backend enforces password setup on protected APIs, while allowing session/me/set-password
+    r_sess = tc.get("/api/auth/session")
+    assert r_sess.status_code == 200
+    assert r_sess.get_json()["needsPasswordSetup"] is True
+    r_me = tc.get("/api/auth/me")
+    assert r_me.status_code == 200
+    assert r_me.get_json()["needsPasswordSetup"] is True
+    r_port_api = tc.get("/api/portfolio/me")
+    assert r_port_api.status_code == 403
+    assert r_port_api.get_json()["needsPasswordSetup"] is True
+    r_adm_api = tc.post("/api/admission/apply", json={})
+    assert r_adm_api.status_code == 403
+    assert r_adm_api.get_json()["needsPasswordSetup"] is True
+
+    # Password login is rejected before password is set
+    r_pre_login = tc.post("/api/auth/login", json={"identifier": "new.google.user@example.com", "password": "MyNewPass123", "loginType": "STUDENT"})
+    assert r_pre_login.status_code == 401
+
+    # Password validation & confirmation checks on POST /api/auth/set-password
+    assert tc.post("/api/auth/set-password", json={"password": "123", "confirmPassword": "123"}).status_code == 400
+    assert tc.post("/api/auth/set-password", json={"password": "      ", "confirmPassword": "      "}).status_code == 400
+    r_no_cpw = tc.post("/api/auth/set-password", json={"password": "ValidPass123"})
+    assert r_no_cpw.status_code == 400
+    assert "confirm" in r_no_cpw.get_json()["error"].lower()
+    r_mismatch = tc.post("/api/auth/set-password", json={"password": "ValidPass123", "confirmPassword": "OtherPass456"})
+    assert r_mismatch.status_code == 400
+    assert "match" in r_mismatch.get_json()["error"].lower()
+    assert store["u_google_901"]["hasPassword"] is False
+
+    # Valid save unlocks account & sessions
+    r_ok = tc.post("/api/auth/set-password", json={"password": "ValidPass123", "confirmPassword": "ValidPass123"})
+    assert r_ok.status_code == 200
+    ok_data = r_ok.get_json()
+    assert ok_data["updated"] is True
+    assert ok_data["needsPasswordSetup"] is False
+    assert ok_data["user"]["hasPassword"] is True
+    assert store["u_google_901"]["hasPassword"] is True
+    assert store["u_google_901"]["authProvider"] == "both"
+    assert len(revoked_calls) == 1
+
+    # HTML pages and protected APIs are now accessible
+    assert tc.get("/portfolio/S901").status_code == 200
+    assert tc.get("/admission").status_code == 200
+    assert tc.get("/api/portfolio/me").status_code == 200
+
+    # Returning Google login no longer requires password setup
+    r_google2 = tc.post("/api/auth/google", json={"accessToken": "valid-google-access-token-456"})
+    assert r_google2.status_code == 200
+    assert r_google2.get_json()["isNewUser"] is False
+    assert r_google2.get_json()["needsPasswordSetup"] is False
+
+    # Logout and subsequent login with email or Student ID + new password succeeds
+    tc.post("/api/auth/logout")
+    r_login_email = tc.post("/api/auth/login", json={"identifier": "new.google.user@example.com", "password": "ValidPass123", "loginType": "STUDENT"})
+    assert r_login_email.status_code == 200
+    assert r_login_email.get_json()["user"]["studentId"] == "S901"
+
+    r_login_sid = tc.post("/api/auth/login", json={"identifier": "S901", "password": "ValidPass123", "loginType": "STUDENT"})
+    assert r_login_sid.status_code == 200
+    assert r_login_sid.get_json()["user"]["email"] == "new.google.user@example.com"

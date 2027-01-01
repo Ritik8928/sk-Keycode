@@ -14,7 +14,9 @@ from ..utils.auth_middleware import (
     SessionServiceUnavailableError,
     authenticate_token,
     get_session_secret,
+    needs_password_setup,
     optional_auth,
+    password_setup_required_response,
     require_admin,
     verify_request_session,
 )
@@ -71,6 +73,8 @@ def _require_enquiry_auth(fn):
                     "requiresAuth": True,
                 }
             ), 401
+        if needs_password_setup(auth_user):
+            return password_setup_required_response()
         g.current_user = auth_user
         return fn(*args, **kwargs)
 

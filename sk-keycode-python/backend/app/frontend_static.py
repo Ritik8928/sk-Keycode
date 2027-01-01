@@ -6,13 +6,25 @@ Flask-only process returns the real homepage instead of a JSON 404.
 
 import os
 from typing import Optional
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
-from flask import Flask, Response, current_app, jsonify, send_from_directory
+from flask import Flask, Response, current_app, jsonify, redirect, request, send_from_directory
+
+from .utils.auth_middleware import SESSION_COOKIE_NAME, needs_password_setup, verify_request_session
 
 _API_PREFIXES = ("api", "svc")
 _API_EXACT = {"api", "svc", "livez", "readyz", "health"}
 _INDEX_DIRS = {"", "notes", "portfolio", "admin", "auth", "admission"}
+_PASSWORD_SETUP_EXEMPT_REL = frozenset(
+    {
+        "auth/set-password.html",
+        "auth/login.html",
+        "auth/register.html",
+        "auth/forgot-password.html",
+        "auth/reset-password.html",
+        "404.html",
+    }
+)
 
 
 def public_html_dir() -> str:
@@ -102,6 +114,35 @@ def register_frontend(app: Flask) -> None:
         rel = resolve_public_rel(req_path)
         if not rel:
             return _html_404()
+
+        if (
+            rel.endswith(".html")
+            and rel not in _PASSWORD_SETUP_EXEMPT_REL
+            and request.cookies.get(SESSION_COOKIE_NAME)
+        ):
+            try:
+                auth_user = verify_request_session()
+            except Exception:
+                auth_user = None
+            if needs_password_setup(auth_user):
+                cur_path = request.path or "/"
+                if request.query_string:
+                    qs = request.query_string.decode("utf-8", errors="ignore")
+                    if qs:
+                        cur_path = f"{cur_path}?{qs}"
+                safe_next = (
+                    cur_path
+                    if cur_path.startswith("/") and not cur_path.startswith("//")
+                    else ""
+                )
+                dest = (
+                    f"/auth/set-password?next={quote(safe_next, safe='/')}"
+                    if safe_next and safe_next != "/"
+                    else "/auth/set-password"
+                )
+                resp = redirect(dest, code=302)
+                resp.headers["Cache-Control"] = "no-store"
+                return resp
 
         response = send_from_directory(public_html_dir(), rel)
         settings = current_app.config.get("SETTINGS")

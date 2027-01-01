@@ -62,6 +62,30 @@
     return (global.location && global.location.pathname) || '/';
   }
 
+  function isPasswordSetupAllowedPath(pathname) {
+    var p = String(pathname || currentPath()).toLowerCase();
+    return (
+      p === '/auth/set-password' ||
+      p === '/auth/set-password.html' ||
+      p === '/auth/login' ||
+      p === '/auth/login.html'
+    );
+  }
+
+  function getForcedSetPasswordUrl() {
+    var curTarget = ((global.location && global.location.pathname) || '/') + ((global.location && global.location.search) || '');
+    if (
+      curTarget &&
+      curTarget !== '/' &&
+      curTarget.charAt(0) === '/' &&
+      curTarget.indexOf('//') !== 0 &&
+      curTarget.indexOf('/auth/') !== 0
+    ) {
+      return '/auth/set-password?next=' + encodeURIComponent(curTarget);
+    }
+    return '/auth/set-password';
+  }
+
   function isNavActive(href) {
     var p = currentPath();
     if (href === '/') return p === '/' || p === '/index.html';
@@ -803,6 +827,10 @@
     renderOverlays();
 
     global.SKAuth.subscribe(function (snap) {
+      if (snap && snap.hydrated && snap.user && snap.user.hasPassword === false && !isPasswordSetupAllowedPath()) {
+        global.location.replace(getForcedSetPasswordUrl());
+        return;
+      }
       var uKey = snap && snap.user ? String(snap.user.studentId || snap.user.id || '') : 'guest';
       if (LAST_AUTH_USER_KEY && LAST_AUTH_USER_KEY !== uKey) {
         state.chatSessionId = getOrCreateChatSessionId();
@@ -869,9 +897,28 @@
         return;
       }
       var anchor = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+      var snap = global.SKAuth.getState();
+
+      if (anchor && snap && snap.user && snap.user.hasPassword === false) {
+        var rawHref = anchor.getAttribute('href') || '';
+        if (rawHref && rawHref.charAt(0) !== '#') {
+          try {
+            var parsedAnchor = new URL(rawHref, global.location.origin);
+            if (parsedAnchor.origin === global.location.origin && !isPasswordSetupAllowedPath(parsedAnchor.pathname)) {
+              ev.preventDefault();
+              if (!isPasswordSetupAllowedPath(currentPath())) {
+                global.location.replace(getForcedSetPasswordUrl());
+              } else {
+                global.SKToast.error('Please save a new password before continuing.');
+              }
+              return;
+            }
+          } catch (_) {}
+        }
+      }
+
       if (!isProtectedEnquiryAnchor(anchor)) return;
 
-      var snap = global.SKAuth.getState();
       if (snap && snap.user) return;
 
       ev.preventDefault();

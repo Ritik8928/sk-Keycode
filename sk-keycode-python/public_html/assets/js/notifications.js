@@ -40,7 +40,7 @@
   async function refresh(options) {
     var opts = options || {};
     var user = global.SKAuth.getState().user;
-    if (!user || (user.role === 'ADMIN' && global.location && global.location.pathname.indexOf('/admin') === 0)) {
+    if (!user || user.hasPassword === false || (user.role === 'ADMIN' && global.location && global.location.pathname.indexOf('/admin') === 0)) {
       lastUserId = user ? (user.id || user.userId || user.studentId || null) : null;
       if (state.notifications.length || state.unreadCount !== 0) {
         state.notifications = [];
