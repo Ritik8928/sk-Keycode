@@ -20,12 +20,16 @@ self.onmessage = function (ev) {
   var mode = msg.mode || 'run';
   var code = String(msg.code || '');
   var stdinText = String(msg.stdin || '');
+  var extraInputs = Array.isArray(msg.inputs) ? msg.inputs : [];
+  var allowPrompt = Boolean(msg.allowPrompt);
   var start = performance.now();
 
   ensurePyodide()
     .then(function (pyodide) {
       pyodide.globals.set('_SK_CODE', code);
       pyodide.globals.set('_SK_STDIN', stdinText);
+      pyodide.globals.set('_SK_EXTRA_INPUTS_JSON', JSON.stringify(extraInputs));
+      pyodide.globals.set('_SK_ALLOW_PROMPT', allowPrompt);
 
       if (mode === 'practice') {
         var fnName = String(msg.functionName || 'solve').replace(/[^a-zA-Z0-9_]/g, '');
@@ -61,21 +65,117 @@ self.onmessage = function (ev) {
       }
 
       var rawOut = pyodide.runPython([
-        'import io, sys, contextlib',
+        'import builtins, contextlib, io, json, sys, traceback',
+        '',
+        'class _SkNeedInput(BaseException):',
+        '    def __init__(self, prompt_text):',
+        '        super().__init__(prompt_text)',
+        '        self.prompt_text = "" if prompt_text is None else str(prompt_text)',
+        '',
+        'class _SkInputQueue:',
+        '    def __init__(self, prefilled, extra, can_prompt):',
+        '        text = (prefilled or "").replace("\\r\\n", "\\n")',
+        '        base = text.split("\\n") if text != "" else []',
+        '        if text.endswith("\\n") and base:',
+        '            base = base[:-1]',
+        '        self.lines = base + ["" if x is None else str(x) for x in extra]',
+        '        self.idx = 0',
+        '        self.can_prompt = bool(can_prompt)',
+        '',
+        '    def consume(self, prompt_text=""):',
+        '        if self.idx < len(self.lines):',
+        '            val = self.lines[self.idx]',
+        '            self.idx += 1',
+        '            return val',
+        '        if self.can_prompt:',
+        '            raise _SkNeedInput(prompt_text)',
+        '        raise EOFError("EOF when reading a line")',
+        '',
+        'class _SkStdinStream(io.TextIOBase):',
+        '    def __init__(self, queue):',
+        '        self._q = queue',
+        '    def readline(self, size=-1):',
+        '        if self._q.idx < len(self._q.lines):',
+        '            val = self._q.lines[self._q.idx]',
+        '            self._q.idx += 1',
+        '            return val + "\\n"',
+        '        if self._q.can_prompt:',
+        '            raise _SkNeedInput("")',
+        '        return ""',
+        '    def read(self, size=-1):',
+        '        rem = self._q.lines[self._q.idx:]',
+        '        self._q.idx = len(self._q.lines)',
+        '        return "\\n".join(rem)',
+        '',
         '_stdout = io.StringIO()',
         '_stderr = io.StringIO()',
         '_orig_stdin = sys.stdin',
-        'sys.stdin = io.StringIO(_SK_STDIN)',
+        '_orig_input = builtins.input',
+        '_extra = json.loads(_SK_EXTRA_INPUTS_JSON)',
+        '_queue = _SkInputQueue(_SK_STDIN, _extra, _SK_ALLOW_PROMPT)',
+        '_stdin_proxy = _SkStdinStream(_queue)',
+        'def _sk_input(prompt=""):',
+        '    p_str = "" if prompt is None else str(prompt)',
+        '    try:',
+        '        val = _queue.consume(p_str)',
+        '    except _SkNeedInput:',
+        '        if p_str:',
+        '            _stdout.write(p_str)',
+        '        raise',
+        '    _stdout.write(f"{p_str}{val}\\n")',
+        '    return val',
+        '',
+        'builtins.input = _sk_input',
+        'sys.stdin = _stdin_proxy',
+        '_status_ok = True',
+        '_need_input = False',
+        '_need_prompt = ""',
         'try:',
         '    with contextlib.redirect_stdout(_stdout), contextlib.redirect_stderr(_stderr):',
-        '        exec(compile(_SK_CODE, "<main.py>", "exec"), {"__name__": "__main__"})',
+        '        compiled = compile(_SK_CODE, "<main.py>", "exec")',
+        '        exec(compiled, {"__name__": "__main__"})',
+        'except _SkNeedInput as _ni:',
+        '    _status_ok = False',
+        '    _need_input = True',
+        '    _need_prompt = _ni.prompt_text',
+        'except BaseException as _exc:',
+        '    _status_ok = False',
+        '    _tb_lines = traceback.format_exception(type(_exc), _exc, _exc.__traceback__)',
+        '    _filtered = []',
+        '    _started = False',
+        '    for _line in _tb_lines:',
+        '        if "<main.py>" in _line:',
+        '            _started = True',
+        '        if _started or _line == _tb_lines[0] or _line == _tb_lines[-1] or not _line.lstrip().startswith("File \\"/lib/"):',
+        '            _filtered.append(_line)',
+        '    _stderr.write("".join(_filtered if _started else _tb_lines))',
         'finally:',
+        '    builtins.input = _orig_input',
         '    sys.stdin = _orig_stdin',
-        'import json',
-        'json.dumps({"stdout": _stdout.getvalue(), "stderr": _stderr.getvalue()})',
+        'json.dumps({"ok": _status_ok, "needsInput": _need_input, "prompt": _need_prompt, "stdout": _stdout.getvalue(), "stderr": _stderr.getvalue()})',
       ].join('\n'));
 
       var parsed = JSON.parse(String(rawOut));
+      if (parsed.needsInput) {
+        self.postMessage({
+          ok: false,
+          needsInput: true,
+          prompt: parsed.prompt || '',
+          output: parsed.stdout || '',
+          stderr: '',
+          runtimeMs: Math.round(performance.now() - start),
+        });
+        return;
+      }
+      if (!parsed.ok) {
+        self.postMessage({
+          ok: false,
+          output: parsed.stdout || '',
+          stderr: parsed.stderr || 'Python execution failed cleanly.',
+          runtimeMs: Math.round(performance.now() - start),
+        });
+        return;
+      }
       self.postMessage({
         ok: true,
         output: parsed.stdout || '(Program finished cleanly with no stdout)',

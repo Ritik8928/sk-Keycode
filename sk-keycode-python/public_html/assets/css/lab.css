@@ -172,6 +172,7 @@
 .lab-output {
   flex: 1;
   min-height: 270px;
+  max-height: 440px;
   padding: 14px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -179,13 +180,110 @@
   color: #e4e4e7;
   font-family: var(--font-mono);
   font-size: 0.85rem;
-  white-space: pre-wrap;
+  line-height: 1.55;
   overflow: auto;
 }
 
 .lab-output.error {
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.45);
+  color: #ffffff;
+  border-color: rgba(239, 68, 68, 0.65);
+}
+
+.lab-pre {
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: inherit;
+}
+
+.lab-error-text {
+  color: #ffffff;
+}
+
+.lab-output-placeholder {
+  color: #9ca3af;
+  font-size: 0.84rem;
+}
+
+.lab-sql-scroll {
+  overflow-x: auto;
+  border: 1px solid #27272a;
+  border-radius: 8px;
+  background: #111116;
+  margin-bottom: 6px;
+}
+
+.lab-sql-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  color: #f4f4f5;
+}
+
+.lab-sql-table th {
+  background: #18181b;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+  padding: 7px 10px;
+  border-bottom: 1px solid #3f3f46;
+  white-space: nowrap;
+}
+
+.lab-sql-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #27272a;
+  vertical-align: top;
+}
+
+.lab-sql-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.lab-sql-meta {
+  font-size: 0.75rem;
+  color: #a1a1aa;
+  margin: 2px 0 10px;
+}
+
+.lab-term-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: var(--bg-card);
+}
+
+.lab-term-label {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 100%;
+  word-break: break-word;
+}
+
+.lab-term-input {
+  flex: 1 1 160px;
+  min-width: 120px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.lab-term-input:focus {
+  border-color: var(--primary);
 }
 
 .snippets-bar {

@@ -1,17 +1,23 @@
 /* SK KeyCode — Isolated C/C++ JSCPP Subset Interpreter Web Worker */
 'use strict';
 
-var JSCPP_URL = 'https://cdn.jsdelivr.net/npm/jscpp@2.0.5/dist/JSCPP.es5.min.js';
+var JSCPP_URL = 'https://cdn.jsdelivr.net/npm/JSCPP@2.0.6/dist/JSCPP.es5.min.js';
 var JSCPP_LOADED = false;
 
 function ensureJscpp() {
-  if (JSCPP_LOADED && typeof JSCPP !== 'undefined') return JSCPP;
+  if (JSCPP_LOADED && typeof self.JSCPP !== 'undefined') return self.JSCPP;
+  if (typeof self.window === 'undefined') {
+    self.window = self;
+  }
+  self.postMessage({ status: 'loading', message: 'Initializing C/C++ interpreter runtime...' });
   importScripts(JSCPP_URL);
-  if (typeof JSCPP === 'undefined') {
+  var runtime = self.JSCPP || (self.window && self.window.JSCPP);
+  if (!runtime || typeof runtime.run !== 'function') {
     throw new Error('JSCPP browser C/C++ interpreter script failed to load.');
   }
+  self.JSCPP = runtime;
   JSCPP_LOADED = true;
-  return JSCPP;
+  return runtime;
 }
 
 function formatJscppDiagnostic(message, source) {

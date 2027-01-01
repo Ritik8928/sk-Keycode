@@ -21,15 +21,14 @@
           <option value="javascript">JavaScript (Web Worker)</option>
           <option value="python">Python 3 (Pyodide WASM Worker)</option>
           <option value="sql">SQL (sql.js SQLite WASM Worker)</option>
-          <option value="cpp">C++ (JSCPP Subset Worker)</option>
-          <option value="c">C (JSCPP Subset Worker)</option>
-          <option value="java">Java (External Sandbox / Status)</option>
+          <option value="cpp">C++ (JSCPP Interpreter Worker)</option>
+          <option value="c">C (JSCPP Interpreter Worker)</option>
         </select>
         <input id="ed-title" class="lab-title-input" value="My Solution" placeholder="Snippet title..." />
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         <button type="button" id="ed-save-btn" class="lab-save-btn">Save Snippet</button>
-        <button type="button" id="ed-reset-btn" class="lab-save-btn">Reset Template</button>
+        <button type="button" id="ed-clear-btn" class="lab-save-btn">Clear</button>
         <button type="button" id="ed-run-btn" class="lab-run-btn">&#9654; Run Code</button>
       </div>
     </div>
@@ -58,7 +57,15 @@
             </div>
             <textarea id="ed-stdin" class="lab-stdin" placeholder="Optional stdin inputs separated by newline..."></textarea>
           </div>
-          <pre id="ed-output" class="lab-output">Click "Run Code" to execute inside an isolated browser Web Worker.</pre>
+          <div id="ed-output" class="lab-output" role="region" aria-live="polite">
+            <div class="lab-output-placeholder">Click &quot;Run Code&quot; to execute inside an isolated browser Web Worker.</div>
+          </div>
+          <form id="ed-term-prompt-box" class="lab-term-prompt sk-hidden">
+            <label for="ed-term-input" id="ed-term-label" class="lab-term-label">Input:</label>
+            <input type="text" id="ed-term-input" class="lab-term-input" autocomplete="off" placeholder="Enter value and press Enter..." />
+            <button type="submit" id="ed-term-send" class="lab-run-btn" style="padding:7px 12px;font-size:0.82rem">Send</button>
+            <button type="button" id="ed-term-cancel" class="lab-save-btn" style="padding:7px 10px;font-size:0.82rem">EOF / Stop</button>
+          </form>
         </div>
       </section>
     </div>

@@ -10,39 +10,66 @@
     c: '/assets/js/workers/cpp-runner.worker.js',
   };
 
-  function runWorkerWithTimeout(workerPath, payload, timeoutMs, onStatus) {
+  var REUSABLE_LANGS = { python: true, sql: true };
+  var persistentWorkers = {};
+
+  function terminatePersistentWorker(lang) {
+    var key = String(lang || '').toLowerCase();
+    var w = persistentWorkers[key];
+    if (w) {
+      try { w.terminate(); } catch (_) {}
+      delete persistentWorkers[key];
+    }
+  }
+
+  function runWorkerWithTimeout(workerPath, payload, timeoutMs, onStatus, poolKey) {
     return new Promise(function (resolve) {
       var settled = false;
       var worker;
       var timer;
+      var reusable = Boolean(poolKey && REUSABLE_LANGS[poolKey]);
 
-      var finish = function (res) {
+      var finish = function (res, forceKill) {
         if (settled) return;
         settled = true;
         if (timer) global.clearTimeout(timer);
+        if (worker) {
+          worker.onmessage = null;
+          worker.onerror = null;
+          if (!reusable || forceKill) {
+            try { worker.terminate(); } catch (_) {}
+            if (reusable && persistentWorkers[poolKey] === worker) {
+              delete persistentWorkers[poolKey];
+            }
+          }
+        }
         resolve(res);
       };
 
       try {
-        worker = new global.Worker(workerPath);
+        if (reusable && persistentWorkers[poolKey]) {
+          worker = persistentWorkers[poolKey];
+        } else {
+          worker = new global.Worker(workerPath);
+          if (reusable) persistentWorkers[poolKey] = worker;
+        }
       } catch (err) {
         finish({
           ok: false,
           output: '',
           stderr: 'Web Worker initialization failed: ' + (err && err.message ? err.message : String(err)),
           runtimeMs: 0,
-        });
+        }, true);
         return;
       }
 
       timer = global.setTimeout(function () {
-        try { worker.terminate(); } catch (_) {}
         finish({
           ok: false,
           output: '',
           stderr: 'Time Limit Exceeded (' + timeoutMs + 'ms) — terminated inside isolated browser Web Worker.',
           runtimeMs: timeoutMs,
-        });
+        }, true);
       }, timeoutMs);
 
       worker.onmessage = function (ev) {
@@ -51,18 +78,16 @@
           if (typeof onStatus === 'function') onStatus(data.message || 'Loading WASM runtime...');
           return;
         }
-        try { worker.terminate(); } catch (_) {}
-        finish(data);
+        finish(data, false);
       };
 
       worker.onerror = function (err) {
-        try { worker.terminate(); } catch (_) {}
         finish({
           ok: false,
           output: '',
           stderr: (err && err.message) || 'Worker execution failed cleanly.',
           runtimeMs: 0,
-        });
+        }, true);
       };
 
       worker.postMessage(payload);
@@ -99,23 +124,36 @@
     }
   }
 
-  async function runCodeLab(language, code, stdin, onStatus) {
+  async function runCodeLab(language, code, stdin, onStatus, options) {
     var lang = String(language || 'javascript').toLowerCase();
+    var opts = options || {};
 
     if (lang === 'javascript') {
       return runWorkerWithTimeout(WORKER_PATHS.javascript, { mode: 'run', code: code, stdin: stdin || '' }, 3000, onStatus);
     }
 
     if (lang === 'sql') {
-      return runWorkerWithTimeout(WORKER_PATHS.sql, { code: code }, 8000, onStatus);
+      return runWorkerWithTimeout(WORKER_PATHS.sql, { code: code }, 8000, onStatus, 'sql');
     }
 
     if (lang === 'python') {
-      return runWorkerWithTimeout(WORKER_PATHS.python, { mode: 'run', code: code, stdin: stdin || '' }, 18000, onStatus);
+      return runWorkerWithTimeout(
+        WORKER_PATHS.python,
+        {
+          mode: 'run',
+          code: code,
+          stdin: stdin || '',
+          inputs: Array.isArray(opts.inputs) ? opts.inputs : [],
+          allowPrompt: Boolean(opts.allowPrompt),
+        },
+        18000,
+        onStatus,
+        'python'
+      );
     }
 
     if (lang === 'c' || lang === 'cpp') {
-      if (typeof onStatus === 'function') onStatus('Checking sandbox runner / JSCPP subset...');
+      if (typeof onStatus === 'function') onStatus('Checking sandbox runner / JSCPP interpreter...');
       var remoteCpp = await tryExternalSandboxRun(lang, code, stdin);
       if (remoteCpp.handled) return remoteCpp.result;
       return runWorkerWithTimeout(WORKER_PATHS.cpp, { code: code, stdin: stdin || '' }, 5000, onStatus);
@@ -164,7 +202,8 @@
         WORKER_PATHS.python,
         { mode: 'practice', code: code, functionName: fnName, testCases: testCases },
         20000,
-        onStatus
+        onStatus,
+        'python'
       );
     }
 
@@ -180,5 +219,6 @@
   global.SKRunners = {
     runCodeLab: runCodeLab,
     evaluatePracticeCases: evaluatePracticeCases,
+    terminateWorker: terminatePersistentWorker,
   };
 })(window);

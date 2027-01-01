@@ -58,7 +58,8 @@ function seedDemoDatabase(db) {
     "INSERT INTO courses VALUES (2, 'python-dsa', 'Python & DSA', '4 Months', 15000);" +
     "INSERT INTO courses VALUES (3, 'java-oop', 'Java Programming', '3 Months', 14500);" +
     "INSERT INTO courses VALUES (4, 'c-cpp', 'C & C++ Foundation', '3 Months', 12000);" +
-    "INSERT INTO courses VALUES (5, 'sql-db', 'SQL & Relational Databases', '2 Months', 9500);"
+    "INSERT INTO courses VALUES (5, 'sql-db', 'SQL & Relational Databases', '2 Months', 9500);" +
+    "UPDATE courses SET id = id WHERE 0;"
   );
 }
 
@@ -82,14 +83,30 @@ self.onmessage = function (ev) {
       try {
         seedDemoDatabase(db);
         var results = db.exec(code);
+        var tables = results.map(function (r) {
+          return {
+            columns: r.columns || [],
+            rows: (r.values || []).map(function (row) {
+              return row.map(function (cell) {
+                return cell === undefined ? null : cell;
+              });
+            }),
+          };
+        });
         var blocks = results.map(formatAsciiTable).filter(Boolean);
         var rowsModified = db.getRowsModified();
+        var summaryText = '';
         if (!blocks.length) {
-          blocks.push('Query executed successfully. Rows modified: ' + rowsModified);
+          summaryText = 'Query executed cleanly. Rows affected: ' + rowsModified;
+          blocks.push(summaryText);
+        } else if (rowsModified > 0) {
+          summaryText = 'Query executed cleanly. Rows affected: ' + rowsModified;
         }
         self.postMessage({
           ok: true,
           output: blocks.join('\n\n'),
+          tables: tables,
+          summary: summaryText,
           stderr: '',
           runtimeMs: Math.round(performance.now() - start),
         });
