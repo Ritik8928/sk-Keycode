@@ -1,1 +1,5 @@
-    - /bin/touch $APP_ROOT/tmp/restart.txt) 
+---
+deployment:
+  tasks:
+    - /bin/cp -f sk-keycode-python/public_html/assets/js/pages/auth-helpers.js /home/xmxtatsbuyly/public_html/assets/js/pages/auth-helpers.js
+    - /bin/touch /home/xmxtatsbuyly/repositories/sk-Keycode/sk-keycode-python/tmp/restart.txt
