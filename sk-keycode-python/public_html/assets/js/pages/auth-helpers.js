@@ -86,8 +86,13 @@
       btnEl.dataset.origHtml || 'Continue with Google';
   }
 
-  // Reset Google button after browser Back / Forward navigation
-  global.addEventListener('pageshow', function () {
+  // Reload page only when restored from browser Back / Forward cache
+  global.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+      global.location.reload();
+      return;
+    }
+
     var googleBtn = document.getElementById('login-google-btn');
 
     if (googleBtn) {
