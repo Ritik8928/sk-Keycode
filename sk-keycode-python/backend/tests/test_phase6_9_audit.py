@@ -120,15 +120,18 @@ def test_assignments_persist_my_submission_per_user(client, monkeypatch):
     assert items[1]["mySubmission"] is None
 
 
-def test_admission_notification_prioritizes_applicant_email_user(monkeypatch):
-    stu_submitter = {"id": "uid_submitter", "email": "friend@example.com"}
-    stu_applicant = {"id": "uid_applicant", "email": "applicant@example.com"}
+def test_admission_notification_targets_submitter_user_id(monkeypatch):
+    stu_submitter = {"id": "uid_submitter", "email": "submitter@example.com"}
+    stu_other = {"id": "uid_other", "email": "other@example.com"}
 
     monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: stu_submitter if uid == "uid_submitter" else None)
-    monkeypatch.setattr(user_repo, "find_by_email", lambda em, conn=None: stu_applicant if em == "applicant@example.com" else None)
+    monkeypatch.setattr(user_repo, "find_by_email", lambda em, conn=None: stu_other if em == "other@example.com" else None)
 
-    resolved = _resolve_target_user("uid_submitter", "applicant@example.com")
-    assert resolved["id"] == "uid_applicant"
+    resolved = _resolve_target_user("uid_submitter", "other@example.com")
+    assert resolved["id"] == "uid_submitter"
+
+    fallback = _resolve_target_user(None, "other@example.com")
+    assert fallback["id"] == "uid_other"
 
 
 def test_admin_create_student_validates_phone_and_duplicates(client, monkeypatch):

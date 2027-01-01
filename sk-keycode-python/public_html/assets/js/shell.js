@@ -81,8 +81,29 @@
   function getNotifCategory(type) {
     var t = String(type || '').toUpperCase();
     if (t === 'WEBSITE_RECOMMENDATION' || t === 'RECOMMENDATION') return 'Recommendation';
+    if (t === 'APPLICATION_STATUS') return 'Admission Update';
     if (t === 'ANNOUNCEMENT') return 'Announcement';
     return 'Announcement';
+  }
+
+  function getNotifTypeClass(n) {
+    var t = String((n && n.type) || '').toUpperCase();
+    if (t === 'APPLICATION_STATUS') {
+      var st = String((n && n.metadata && n.metadata.status) || '').toUpperCase();
+      return st === 'REJECTED' ? 'sk-notif-type-rejected' : 'sk-notif-type-approved';
+    }
+    if (t === 'WEBSITE_RECOMMENDATION' || t === 'RECOMMENDATION') return 'sk-notif-type-rec';
+    return 'sk-notif-type-ann';
+  }
+
+  function getNotifBadgeLabel(n) {
+    if (n && n.type === 'APPLICATION_STATUS' && n.metadata) {
+      var parts = [];
+      if (n.metadata.applicationId) parts.push(String(n.metadata.applicationId));
+      if (n.metadata.statusLabel) parts.push(String(n.metadata.statusLabel));
+      if (parts.length) return parts.join(' • ');
+    }
+    return getNotifAudienceLabel(n && n.audience);
   }
 
   function getNotifAudienceLabel(audience) {
@@ -258,19 +279,18 @@
 
     var listHtml = '';
     if (!notifState.notifications.length) {
-      listHtml = '<div class="sk-notif-empty">No active announcements or website recommendations right now.</div>';
+      listHtml = '<div class="sk-notif-empty">No active notifications, admission updates, or announcements right now.</div>';
     } else {
       listHtml = notifState.notifications.slice(0, 12).map(function (n) {
         var ts = formatNotifTimestamp(n.createdAt);
-        var isRec = String(n.type || '').toUpperCase() === 'WEBSITE_RECOMMENDATION';
-        var audLabel = getNotifAudienceLabel(n.audience);
+        var audLabel = getNotifBadgeLabel(n);
         var pri = String(n.priority || 'NORMAL').toUpperCase();
         var priHtml = (pri === 'URGENT' || pri === 'IMPORTANT') ? '<span class="sk-notif-pri-pill">' + e(pri) + '</span>' : '';
         return (
           '<button type="button" class="sk-notif-item ' + (!n.isRead ? 'sk-notif-item-unread' : '') + '" data-sk-notif-id="' + e(n.id) + '">' +
             '<div class="sk-notif-item-top">' +
               '<div style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">' +
-                '<span class="sk-notif-type ' + (isRec ? 'sk-notif-type-rec' : 'sk-notif-type-ann') + '">' + e(getNotifCategory(n.type)) + '</span>' +
+                '<span class="sk-notif-type ' + getNotifTypeClass(n) + '">' + e(getNotifCategory(n.type)) + '</span>' +
                 (audLabel ? '<span class="sk-notif-aud-pill">' + e(audLabel) + '</span>' : '') +
                 priHtml +
               '</div>' +
@@ -501,14 +521,14 @@
     if (state.selectedNotif) {
       var n = state.selectedNotif;
       var ts = formatNotifTimestamp(n.createdAt);
-      var audLabel = getNotifAudienceLabel(n.audience);
+      var audLabel = getNotifBadgeLabel(n);
       html +=
         '<div class="sk-modal-backdrop" id="sk-notif-modal-backdrop">' +
           '<div class="sk-modal-card">' +
             '<div class="sk-modal-head">' +
               '<div>' +
                 '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  '<span class="sk-modal-tag">' + e(getNotifCategory(n.type)) + '</span>' +
+                  '<span class="sk-modal-tag ' + getNotifTypeClass(n) + '">' + e(getNotifCategory(n.type)) + '</span>' +
                   (audLabel ? '<span class="sk-notif-aud-pill">' + e(audLabel) + '</span>' : '') +
                 '</div>' +
                 '<h3 class="sk-modal-title">' + e(n.title) + '</h3>' +

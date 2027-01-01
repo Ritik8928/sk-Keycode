@@ -520,3 +520,227 @@ def test_admission_and_contact_brevo_honesty_and_status(client, monkeypatch):
     assert enq_json["emailSent"] is False
     assert "Brevo" in enq_json["message"]
 
+
+def test_admission_decision_notifications_approval_rejection_and_dedup(client, monkeypatch):
+    tc, flask_app = client
+    from app.blueprints import admission_bp
+    from app.repositories import admission_repo, notification_repo
+    from app.utils.notification_helpers import create_application_decision_notification
+
+    admin = _make_user(
+        uid="6b313fb74e064a12de8d4901",
+        student_id="AdminSK4679",
+        admin_user_id="AdminSK4679",
+        role="ADMIN",
+        email="skclassess1@gmail.com",
+    )
+    applicant = _make_user(
+        uid="6b313fb74e064a12de8d4902",
+        student_id="REG-1001-2026",
+        role="STUDENT",
+        email="applicant.user@example.com",
+    )
+    other_user = _make_user(
+        uid="6b313fb74e064a12de8d4903",
+        student_id="REG-1002-2026",
+        role="STUDENT",
+        email="other.person@example.com",
+    )
+    users_by_id = {u["id"]: u for u in (admin, applicant, other_user)}
+
+    apps = {
+        "APP00101": {
+            "id": "adm-101",
+            "applicationId": "APP00101",
+            "submittedByUserId": applicant["id"],
+            "fullName": "Applicant User",
+            "email": "other.person@example.com",
+            "course": "Full Stack",
+            "batchTiming": "Evening",
+            "status": "IN_PROCESS",
+            "submittedAt": utc_now_naive(),
+            "decidedAt": None,
+            "decidedBy": None,
+        },
+        "APP00102": {
+            "id": "adm-102",
+            "applicationId": "APP00102",
+            "submittedByUserId": applicant["id"],
+            "fullName": "Applicant User",
+            "email": "applicant.user@example.com",
+            "course": "Python & DSA",
+            "batchTiming": "Morning",
+            "status": "IN_PROCESS",
+            "submittedAt": utc_now_naive(),
+            "decidedAt": None,
+            "decidedBy": None,
+        },
+    }
+    notifications_store = {}
+    reads = set()
+    seq = [0]
+
+    class DummyTx:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    active_actor = {"doc": admin}
+    monkeypatch.setattr(
+        "app.utils.auth_middleware.verify_request_session",
+        lambda: {
+            "id": active_actor["doc"]["id"],
+            "userId": active_actor["doc"]["id"],
+            "studentId": active_actor["doc"]["studentId"],
+            "email": active_actor["doc"]["email"],
+            "name": active_actor["doc"]["name"],
+            "role": active_actor["doc"]["role"],
+            "isOfficialStudent": False,
+            "status": "ACTIVE",
+        },
+    )
+    monkeypatch.setattr(admission_bp, "transaction", lambda: DummyTx())
+    monkeypatch.setattr(activity_repo, "create_activity", lambda **kw: None)
+    monkeypatch.setattr(admission_bp, "send_brevo_email", lambda **kw: {"sent": True})
+    monkeypatch.setattr(user_repo, "find_by_id", lambda uid, conn=None: users_by_id.get(uid))
+    monkeypatch.setattr(
+        user_repo,
+        "find_by_email",
+        lambda em, conn=None: next((u for u in users_by_id.values() if u["email"] == str(em or "").lower()), None),
+    )
+    monkeypatch.setattr(
+        admission_repo,
+        "find_admission_by_application_id",
+        lambda app_id, conn=None, lock=False: dict(apps[app_id]) if app_id in apps else None,
+    )
+
+    def fake_update_app(app_id, status, decided_at, decided_by, conn=None):
+        apps[app_id]["status"] = status
+        apps[app_id]["decidedAt"] = decided_at
+        apps[app_id]["decidedBy"] = decided_by
+        return dict(apps[app_id])
+
+    monkeypatch.setattr(admission_repo, "update_admission_status", fake_update_app)
+
+    def fake_find_decision(app_id, status, conn=None):
+        for n in notifications_store.values():
+            m = n.get("metadata") or {}
+            if n["type"] == "APPLICATION_STATUS" and str(m.get("applicationId", "")).upper() == app_id.upper() and str(m.get("status", "")).upper() == status.upper():
+                return dict(n)
+        return None
+
+    def fake_create_notif(**kw):
+        seq[0] += 1
+        nid = f"6b313fb74e064a12de8e{seq[0]:04x}"
+        row = {
+            "id": nid,
+            "_id": nid,
+            "recipientUserId": kw.get("recipient_user_id"),
+            "recipientEmail": kw.get("recipient_email"),
+            "audience": kw.get("audience") or "USER",
+            "type": kw.get("notif_type"),
+            "title": kw.get("title"),
+            "message": kw.get("message"),
+            "priority": kw.get("priority") or "NORMAL",
+            "isActive": bool(kw.get("is_active", True)),
+            "metadata": kw.get("metadata") or {},
+            "createdAt": utc_now_naive(),
+            "updatedAt": utc_now_naive(),
+        }
+        notifications_store[nid] = row
+        return dict(row)
+
+    def _is_bell_visible(n, scope):
+        if not n["isActive"]:
+            return False
+        if n["type"] not in ("ANNOUNCEMENT", "WEBSITE_RECOMMENDATION") and not (
+            n["type"] == "APPLICATION_STATUS" and n["audience"] == "USER"
+        ):
+            return False
+        if n["audience"] == "USER":
+            uid = scope["userId"]
+            em = scope.get("email")
+            return n["recipientUserId"] == uid or (n["recipientUserId"] is None and em and n["recipientEmail"] == em)
+        return False
+
+    monkeypatch.setattr(notification_repo, "find_application_decision", fake_find_decision)
+    monkeypatch.setattr(notification_repo, "create_notification", fake_create_notif)
+    monkeypatch.setattr(
+        notification_repo,
+        "find_visible_notifications_for_user",
+        lambda scope, limit=50: [
+            dict(n, isRead=(n["id"], scope["userId"]) in reads)
+            for n in notifications_store.values()
+            if _is_bell_visible(n, scope)
+        ],
+    )
+    monkeypatch.setattr(
+        notification_repo,
+        "count_unread_for_user",
+        lambda scope: sum(
+            1 for n in notifications_store.values()
+            if _is_bell_visible(n, scope) and (n["id"], scope["userId"]) not in reads
+        ),
+    )
+
+    def fake_mark_read(nid, scope):
+        n = notifications_store.get(nid)
+        if not n or not _is_bell_visible(n, scope):
+            return None
+        reads.add((nid, scope["userId"]))
+        return dict(n, isRead=True)
+
+    monkeypatch.setattr(notification_repo, "mark_notification_read_for_user", fake_mark_read)
+
+    # 1. Approve APP00101 -> targets ONLY submittedByUserId (applicant), NOT form email (other_user)
+    active_actor["doc"] = admin
+    r_app = tc.patch("/api/admission/admin/APP00101/status", json={"status": "APPROVED"})
+    assert r_app.status_code == 200
+    assert r_app.get_json()["notificationCreated"] is True
+
+    # 2. Reject APP00102 with rejection reason
+    r_rej = tc.patch(
+        "/api/admission/admin/APP00102/status",
+        json={"status": "REJECTED", "reason": "Morning batch seats are currently full."},
+    )
+    assert r_rej.status_code == 200
+    assert r_rej.get_json()["notificationCreated"] is True
+
+    # 3. Repeating the same action is blocked cleanly (409) and helper call never duplicates
+    r_repeat = tc.patch("/api/admission/admin/APP00101/status", json={"status": "APPROVED"})
+    assert r_repeat.status_code == 409
+    with flask_app.app_context():
+        create_application_decision_notification(apps["APP00101"], "APPROVED", admin["id"])
+        create_application_decision_notification(apps["APP00102"], "REJECTED", admin["id"], rejection_reason="Duplicate")
+    assert len(notifications_store) == 2
+
+    # 4. Verify applicant sees BOTH notifications with App ID, Status, Date, Explanation, Reason & unreadCount=2
+    active_actor["doc"] = applicant
+    res_app = tc.get("/api/notifications")
+    assert res_app.status_code == 200
+    payload_app = res_app.get_json()
+    assert payload_app["unreadCount"] == 2
+    by_app_id = {n["metadata"]["applicationId"]: n for n in payload_app["notifications"]}
+    assert set(by_app_id.keys()) == {"APP00101", "APP00102"}
+
+    n_ok = by_app_id["APP00101"]
+    assert n_ok["type"] == "APPLICATION_STATUS"
+    assert "APP00101" in n_ok["message"] and "Approved" in n_ok["message"] and "IST" in n_ok["message"]
+    assert n_ok["metadata"]["status"] == "APPROVED" and n_ok["metadata"]["actionAt"]
+
+    n_no = by_app_id["APP00102"]
+    assert "APP00102" in n_no["message"] and "Rejected" in n_no["message"] and "IST" in n_no["message"]
+    assert "Morning batch seats are currently full." in n_no["message"]
+    assert n_no["metadata"]["rejectionReason"] == "Morning batch seats are currently full."
+
+    # 5. Another student NEVER receives applicant's notifications and cannot mark them read
+    active_actor["doc"] = other_user
+    res_other = tc.get("/api/notifications").get_json()
+    assert res_other["unreadCount"] == 0
+    assert res_other["notifications"] == []
+    assert tc.patch(f"/api/notifications/{n_ok['id']}/read").status_code == 404
+
+    # 6. Applicant marks notifications read -> unreadCount decrements accurately
+    active_actor["doc"] = applicant
+    r_read1 = tc.patch(f"/api/notifications/{n_ok['id']}/read")
+    assert r_read1.status_code == 200
+    assert r_read1.get_json()["unreadCount"] == 1

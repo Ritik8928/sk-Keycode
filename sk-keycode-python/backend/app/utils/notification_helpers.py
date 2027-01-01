@@ -1,21 +1,33 @@
 """Targeted and broadcast student notification helpers."""
 
-from typing import Any, Dict, Optional
+from datetime import timedelta, timezone
+import re
+from typing import Any, Dict, Optional, Tuple
 from pymysql.connections import Connection
 
 from ..repositories import notification_repo, user_repo
-from ..utils.ids import to_id_str
+from ..utils.ids import to_dt_or_none, to_id_str, utc_now_naive
+
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _format_action_datetime_ist(dt_val: Any) -> Tuple[str, str]:
+    dt = to_dt_or_none(dt_val) or utc_now_naive()
+    utc_dt = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    ist_dt = utc_dt.astimezone(_IST)
+    human = ist_dt.strftime("%d %b %Y, %I:%M %p IST")
+    iso = f"{utc_dt.strftime('%Y-%m-%dT%H:%M:%S')}.{utc_dt.microsecond // 1000:03d}Z"
+    return human, iso
 
 
 def _resolve_target_user(
     submitted_by_user_id: Optional[str], email: Optional[str], conn: Optional[Connection] = None
 ) -> Optional[Dict[str, Any]]:
+    uid = to_id_str(submitted_by_user_id)
+    if uid:
+        return user_repo.find_by_id(uid, conn=conn)
     if email:
-        by_email = user_repo.find_by_email(email, conn=conn)
-        if by_email:
-            return by_email
-    if submitted_by_user_id:
-        return user_repo.find_by_id(submitted_by_user_id, conn=conn)
+        return user_repo.find_by_email(email, conn=conn)
     return None
 
 
@@ -23,48 +35,87 @@ def create_application_decision_notification(
     application: Optional[Dict[str, Any]],
     status: str,
     admin_user_id: Optional[str] = None,
+    rejection_reason: Optional[str] = None,
     conn: Optional[Connection] = None,
 ) -> Optional[Dict[str, Any]]:
     if not application or status not in ("APPROVED", "REJECTED"):
         return None
+    submitter_uid = to_id_str(application.get("submittedByUserId"))
     target_user = _resolve_target_user(
-        application.get("submittedByUserId"), application.get("email"), conn=conn
+        submitter_uid, application.get("email"), conn=conn
     )
-    recipient_email = (
-        str(application.get("email") or (target_user or {}).get("email") or "").lower().strip()
-        or None
-    )
+    recipient_uid = (target_user or {}).get("id") or submitter_uid
+    if submitter_uid:
+        # Never route notifications to a different user's account via form email
+        recipient_email = (
+            str((target_user or {}).get("email") or "").lower().strip() or None
+        )
+    else:
+        recipient_email = (
+            str((target_user or {}).get("email") or application.get("email") or "")
+            .lower()
+            .strip()
+            or None
+        )
+    if not recipient_uid and not recipient_email:
+        return None
+
     approved = status == "APPROVED"
-    app_id = application["applicationId"]
+    app_id = str(application["applicationId"]).strip().upper()
     existing = notification_repo.find_application_decision(app_id, status, conn=conn)
     if existing:
         return existing
+
+    action_str, action_iso = _format_action_datetime_ist(
+        application.get("decidedAt") or application.get("updatedAt")
+    )
+    clean_reason = re.sub(r"\s+", " ", str(rejection_reason or "")).strip()[:300]
+    status_label = "Approved" if approved else "Rejected"
+
     title = (
-        f"Join Us Application Approved ({app_id})"
+        f"Admission Enquiry Approved ({app_id})"
         if approved
-        else f"Join Us Application Rejected ({app_id})"
+        else f"Admission Enquiry Rejected ({app_id})"
     )
-    message = (
-        f"Congratulations {application['fullName']}! Your Join Us application ({app_id}) for "
-        f"{application['course']} ({application['batchTiming']} Batch) has been approved by SK Classes."
-        if approved
-        else f"Update on your Join Us application ({app_id}) for {application['course']}: "
-        "your application was not approved at this time. Please contact SK Classes for guidance."
-    )
+    if approved:
+        message = (
+            f"Application ID: {app_id} | Status: Approved | Date: {action_str}. "
+            f"Congratulations {application['fullName']}! Your Join Us admission enquiry for "
+            f"{application['course']} ({application['batchTiming']} Batch) has been approved by SK Classes."
+        )
+    else:
+        reason_suffix = (
+            f" Reason: {clean_reason}"
+            if clean_reason
+            else " Please contact SK Classes for further guidance."
+        )
+        message = (
+            f"Application ID: {app_id} | Status: Rejected | Date: {action_str}. "
+            f"Update for {application['fullName']}: your Join Us admission enquiry for "
+            f"{application['course']} ({application['batchTiming']} Batch) was rejected.{reason_suffix}"
+        )
+
+    metadata: Dict[str, Any] = {
+        "applicationId": app_id,
+        "status": status,
+        "statusLabel": status_label,
+        "course": application["course"],
+        "batchTiming": application["batchTiming"],
+        "actionAt": action_iso,
+        "actionDisplay": action_str,
+    }
+    if not approved and clean_reason:
+        metadata["rejectionReason"] = clean_reason
+
     return notification_repo.create_notification(
-        recipient_user_id=(target_user or {}).get("id") or to_id_str(application.get("submittedByUserId")),
+        recipient_user_id=recipient_uid,
         recipient_email=recipient_email,
         audience="USER",
         notif_type="APPLICATION_STATUS",
         title=title,
         message=message,
-        priority="IMPORTANT" if approved else "NORMAL",
-        metadata={
-            "applicationId": app_id,
-            "status": status,
-            "course": application["course"],
-            "batchTiming": application["batchTiming"],
-        },
+        priority="IMPORTANT",
+        metadata=metadata,
         created_by=to_id_str(admin_user_id),
         conn=conn,
     )

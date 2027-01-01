@@ -398,6 +398,18 @@
   border: 1px solid #bfdbfe;
 }
 
+.sk-notif-type-approved {
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.sk-notif-type-rejected {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
 .sk-notif-aud-pill {
   font-size: 0.63rem;
   font-weight: 600;
@@ -456,7 +468,7 @@
   color: #475569;
   line-height: 1.45;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -662,7 +674,7 @@
 .sk-footer-inner {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 64px 20px 36px;
+  padding: 64px 20px 76px;
 }
 
 .sk-footer-grid {

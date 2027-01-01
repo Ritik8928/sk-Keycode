@@ -9,6 +9,10 @@ from ..utils.ids import empty_to_null, new_record_id, parse_json_safe, sanitize_
 
 
 _BELL_NOTIFICATION_TYPES = ("ANNOUNCEMENT", "WEBSITE_RECOMMENDATION")
+_BELL_VISIBILITY_SQL = (
+    "(n.type IN ('ANNOUNCEMENT', 'WEBSITE_RECOMMENDATION') "
+    "OR (n.type = 'APPLICATION_STATUS' AND n.audience = 'USER'))"
+)
 _VALID_AUDIENCES = ("USER", "ALL_STUDENTS", "GLOBAL", "LOCAL_STUDENTS")
 _VALID_TYPES = ("APPLICATION_STATUS", "ASSIGNMENT_PUBLISHED", "ANNOUNCEMENT", "WEBSITE_RECOMMENDATION")
 
@@ -93,17 +97,18 @@ def build_visibility_where_sql(scope: Dict[str, Any]) -> Tuple[str, List[Any]]:
 def find_application_decision(
     application_id: str, status: str, conn: Optional[Connection] = None
 ) -> Optional[Dict[str, Any]]:
-    """Return an existing decision notice so a retried approval cannot duplicate it."""
-    app_id = str(application_id or "").strip()
+    """Return an existing decision notice so a retried approval/rejection cannot duplicate it."""
+    app_id = str(application_id or "").strip().upper()
     decision = str(status or "").strip().upper()
     if not app_id or decision not in ("APPROVED", "REJECTED"):
         return None
+    lock_sql = " FOR UPDATE" if conn is not None else ""
     row = query_one(
-        """SELECT * FROM notifications
-           WHERE type = 'APPLICATION_STATUS'
-             AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.applicationId')) = %s
-             AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.status')) = %s
-           LIMIT 1""",
+        f"""SELECT * FROM notifications
+            WHERE type = 'APPLICATION_STATUS'
+              AND UPPER(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.applicationId'))) = %s
+              AND UPPER(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.status'))) = %s
+            LIMIT 1{lock_sql}""",
         (app_id, decision),
         conn=conn,
     )
@@ -174,7 +179,7 @@ def find_visible_notifications_for_user(
                    ) AS is_read_by_viewer
             FROM notifications n
             WHERE n.is_active = 1
-              AND n.type IN ('ANNOUNCEMENT', 'WEBSITE_RECOMMENDATION')
+              AND {_BELL_VISIBILITY_SQL}
               AND {clause}
             ORDER BY n.created_at DESC
             LIMIT {safe_limit}""",
@@ -195,7 +200,7 @@ def count_unread_for_user(req_user: Any, conn: Optional[Connection] = None) -> i
             FROM notifications n
             LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.user_id = %s
             WHERE n.is_active = 1
-              AND n.type IN ('ANNOUNCEMENT', 'WEBSITE_RECOMMENDATION')
+              AND {_BELL_VISIBILITY_SQL}
               AND {clause}
               AND nr.notification_id IS NULL""",
         tuple([user_id] + params),
@@ -217,7 +222,7 @@ def mark_notification_read_for_user(
         f"""SELECT n.* FROM notifications n
             WHERE n.id = %s
               AND n.is_active = 1
-              AND n.type IN ('ANNOUNCEMENT', 'WEBSITE_RECOMMENDATION')
+              AND {_BELL_VISIBILITY_SQL}
               AND {clause}
             LIMIT 1""",
         tuple([nid] + params),
@@ -246,7 +251,7 @@ def mark_all_notifications_read_for_user(req_user: Any, conn: Optional[Connectio
         f"""INSERT IGNORE INTO notification_reads (notification_id, user_id)
             SELECT n.id, %s FROM notifications n
             WHERE n.is_active = 1
-              AND n.type IN ('ANNOUNCEMENT', 'WEBSITE_RECOMMENDATION')
+              AND {_BELL_VISIBILITY_SQL}
               AND {clause}""",
         tuple([user_id] + params),
         conn=conn,

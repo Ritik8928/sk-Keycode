@@ -854,24 +854,56 @@
       };
     });
 
+    async function submitAdmissionDecision(appId, nextStatus, reason, triggerBtn) {
+      if (triggerBtn) triggerBtn.disabled = true;
+      try {
+        var bodyPayload = { status: nextStatus };
+        if (nextStatus === 'REJECTED' && reason) {
+          bodyPayload.reason = reason;
+        }
+        await global.SKApi.apiFetch('/api/admission/admin/' + encodeURIComponent(appId) + '/status', {
+          method: 'PATCH',
+          body: JSON.stringify(bodyPayload),
+        });
+        global.SKToast.success('Admission ' + appId + ' updated to ' + nextStatus);
+        await core.refreshAll();
+        renderContentOnly();
+      } catch (err) {
+        if (triggerBtn) triggerBtn.disabled = false;
+        global.SKToast.error(err && err.message ? err.message : 'Status update failed.');
+      }
+    }
+
     document.querySelectorAll('[data-adm-status]').forEach(function (btn) {
       btn.onclick = async function () {
         if (btn.disabled) return;
         var appId = btn.getAttribute('data-adm-id');
         var nextStatus = btn.getAttribute('data-adm-status');
-        btn.disabled = true;
-        try {
-          await global.SKApi.apiFetch('/api/admission/admin/' + encodeURIComponent(appId) + '/status', {
-            method: 'PATCH',
-            body: JSON.stringify({ status: nextStatus }),
-          });
-          global.SKToast.success('Admission ' + appId + ' updated to ' + nextStatus);
-          await core.refreshAll();
-          renderContentOnly();
-        } catch (err) {
-          btn.disabled = false;
-          global.SKToast.error(err && err.message ? err.message : 'Status update failed.');
+        if (nextStatus === 'APPROVED') {
+          await submitAdmissionDecision(appId, nextStatus, '', btn);
+          return;
         }
+
+        core.openAdminModal(
+          '<h3 class="sk-modal-title">Reject Admission Enquiry (' + e(appId) + ')</h3>' +
+          '<p style="font-size:0.84rem;color:var(--text-secondary);margin-top:6px">Confirm rejection of this Join Us enquiry. An in-app status notification will be sent to the applicant.</p>' +
+          '<form id="adm-reject-form" style="margin-top:12px;display:flex;flex-direction:column;gap:10px">' +
+            '<label for="adm-reject-reason" style="font-size:0.82rem;font-weight:600;color:#0f172a">Rejection Reason (Optional)</label>' +
+            '<textarea id="adm-reject-reason" name="reason" rows="3" maxlength="300" class="sk-textarea" placeholder="Explain briefly why the application was rejected (included in applicant notification if entered)..."></textarea>' +
+            '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">' +
+              '<button type="button" class="adm-mini-btn" id="adm-modal-x">Cancel</button>' +
+              '<button type="submit" class="adm-mini-btn danger" id="adm-reject-confirm">Confirm Reject</button>' +
+            '</div>' +
+          '</form>'
+        );
+        document.getElementById('adm-modal-x').onclick = function () { core.openAdminModal(''); };
+        document.getElementById('adm-reject-form').onsubmit = async function (ev) {
+          ev.preventDefault();
+          var confirmBtn = document.getElementById('adm-reject-confirm');
+          var reasonVal = String(document.getElementById('adm-reject-reason').value || '').trim();
+          core.openAdminModal('');
+          await submitAdmissionDecision(appId, 'REJECTED', reasonVal, confirmBtn || btn);
+        };
       };
     });
 

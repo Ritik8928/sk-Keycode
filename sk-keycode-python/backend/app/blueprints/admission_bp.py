@@ -267,6 +267,8 @@ def admin_update_admission_status(application_id: str):
     next_status = str(body.get("status") or "").strip().upper()
     if next_status not in ("APPROVED", "REJECTED"):
         return jsonify({"error": "Invalid status. Only APPROVED or REJECTED actions are allowed."}), 400
+    raw_reason = str(body.get("reason") or body.get("rejectionReason") or "").strip()
+    rejection_reason = re.sub(r"\s+", " ", raw_reason)[:300] if next_status == "REJECTED" and raw_reason else None
 
     with transaction() as conn:
         application = admission_repo.find_admission_by_application_id(
@@ -295,19 +297,30 @@ def admin_update_admission_status(application_id: str):
             decided_by=decided_by,
             conn=conn,
         )
+        reason_act = f" (Reason: {rejection_reason})" if rejection_reason else ""
         activity_repo.create_activity(
             activity_type="ADMIN_ACTION",
-            description=f"Join Us application {application['applicationId']} ({application['fullName']}) was {next_status.lower()} by administrator",
+            description=f"Join Us application {application['applicationId']} ({application['fullName']}) was {next_status.lower()} by administrator{reason_act}",
             related_record_id=application["id"],
             actor_user_id=g.current_user["userId"],
             actor_role=g.current_user["role"],
             conn=conn,
         )
-        create_application_decision_notification(
-            updated, next_status, g.current_user["userId"], conn=conn
+        created_notif = create_application_decision_notification(
+            updated,
+            next_status,
+            g.current_user["userId"],
+            rejection_reason=rejection_reason,
+            conn=conn,
         )
 
     status_label = "Approved" if next_status == "APPROVED" else "Rejected"
+    reason_html = (
+        f"<p style=\"color:#475569;font-size:14px;\"><strong>Reason:</strong> {escape_html(rejection_reason)}</p>"
+        if rejection_reason
+        else ""
+    )
+    reason_txt = f" Reason: {rejection_reason}" if rejection_reason else ""
     decision_res = send_brevo_email(
         to_email=application["email"],
         to_name=application["fullName"],
@@ -317,16 +330,21 @@ def admin_update_admission_status(application_id: str):
           <h2 style="color:#0f172a;margin:0 0 10px;">Admission Status Update: {escape_html(status_label)}</h2>
           <p style="color:#475569;font-size:14px;">Dear <strong>{escape_html(application['fullName'])}</strong>,</p>
           <p style="color:#475569;font-size:14px;">Your SK Classes admission application <strong>{escape_html(application['applicationId'])}</strong> for <strong>{escape_html(application['course'])}</strong> has been marked <strong>{escape_html(next_status)}</strong>.</p>
+          {reason_html}
           <p style="color:#64748b;font-size:12px;">Reviewed by SK Classes Administration.</p>
         </div>
         """,
         text_content=(
             f"Dear {application['fullName']}, your SK Classes admission application {application['applicationId']} "
-            f"for {application['course']} has been marked {next_status}."
+            f"for {application['course']} has been marked {next_status}.{reason_txt}"
         ),
     )
 
-    out_payload = {"application": updated, "emailSent": bool(decision_res.get("sent"))}
+    out_payload = {
+        "application": updated,
+        "emailSent": bool(decision_res.get("sent")),
+        "notificationCreated": bool(created_notif),
+    }
     if not decision_res.get("sent") and decision_res.get("reason"):
         out_payload["emailNotice"] = decision_res["reason"]
     return jsonify(out_payload)
