@@ -36,7 +36,10 @@
   var snippets = [];
   var runSeq = 0;
   var isRunning = false;
-  var inputSession = null;
+  var isAwaitingInput = false;
+  var activePyCtrl = null;
+  var activeStreamPre = null;
+  var hasStreamedStdout = false;
 
   function updateBanner() {
     var b = BANNERS[currentLang] || BANNERS.javascript;
@@ -49,33 +52,68 @@
     if (lbl) lbl.textContent = currentLang.toUpperCase();
   }
 
+  function getOutputStreamEl() {
+    return document.getElementById('ed-output-stream') || document.getElementById('ed-output');
+  }
+
+  function scrollTerminalToBottom() {
+    var out = document.getElementById('ed-output');
+    if (out) out.scrollTop = out.scrollHeight;
+  }
+
   function hideInteractivePrompt() {
     var box = document.getElementById('ed-term-prompt-box');
     var inp = document.getElementById('ed-term-input');
+    var lbl = document.getElementById('ed-term-label');
+    isAwaitingInput = false;
     if (box) box.classList.add('sk-hidden');
     if (inp) inp.value = '';
+    if (lbl) lbl.textContent = '';
   }
 
   function showInteractivePrompt(promptText) {
     var box = document.getElementById('ed-term-prompt-box');
     var lbl = document.getElementById('ed-term-label');
     var inp = document.getElementById('ed-term-input');
-    if (lbl) lbl.textContent = promptText || 'Input required:';
+    isAwaitingInput = true;
+    if (lbl) {
+      var cleanPrompt = promptText === undefined || promptText === null ? '' : String(promptText);
+      lbl.textContent = cleanPrompt ? cleanPrompt : 'stdin >';
+      lbl.style.color = cleanPrompt ? '#fafafa' : '#9ca3af';
+    }
     if (box) box.classList.remove('sk-hidden');
+    scrollTerminalToBottom();
     if (inp) {
       inp.value = '';
       inp.focus();
     }
   }
 
+  function cancelActiveExecution() {
+    runSeq += 1;
+    isAwaitingInput = false;
+    activeStreamPre = null;
+    hasStreamedStdout = false;
+    if (activePyCtrl) {
+      var prev = activePyCtrl;
+      activePyCtrl = null;
+      prev.cancel();
+    } else if (isRunning && global.SKRunners && typeof global.SKRunners.terminateWorker === 'function') {
+      global.SKRunners.terminateWorker(currentLang);
+    }
+    setRunButtonBusy(false);
+    hideInteractivePrompt();
+  }
+
   function clearOutputPanel() {
     var out = document.getElementById('ed-output');
+    var streamEl = getOutputStreamEl();
     var ms = document.getElementById('ed-runtime-ms');
+    activeStreamPre = null;
+    hasStreamedStdout = false;
     hideInteractivePrompt();
-    if (out) {
-      out.classList.remove('error');
-      out.innerHTML = '';
-    }
+    if (out) out.classList.remove('error');
+    if (streamEl) streamEl.innerHTML = '';
     if (ms) ms.textContent = 'Ready';
   }
 
@@ -129,21 +167,11 @@
 
   function renderResult(res, lang) {
     var outEl = document.getElementById('ed-output');
+    var streamEl = getOutputStreamEl();
     var msEl = document.getElementById('ed-runtime-ms');
-    if (!outEl) return;
-
-    if (res.needsInput) {
-      outEl.classList.remove('error');
-      outEl.innerHTML = res.output
-        ? '<pre class="lab-pre">' + e(res.output) + '</pre>'
-        : '<div class="lab-output-placeholder">Waiting for program input below...</div>';
-      if (msEl) msEl.textContent = 'Awaiting Input';
-      showInteractivePrompt(res.prompt || 'Enter input:');
-      return;
-    }
+    if (!outEl || !streamEl) return;
 
     hideInteractivePrompt();
-    inputSession = null;
 
     var hasErr = !res.ok || Boolean(res.stderr);
     if (msEl) {
@@ -161,7 +189,7 @@
       if (res.stderr) {
         html += '<pre class="lab-pre lab-error-text" style="margin-top:8px">' + e(res.stderr) + '</pre>';
       }
-      outEl.innerHTML = html || '<div class="lab-output-placeholder">(Program finished cleanly with no stdout)</div>';
+      streamEl.innerHTML = html || '<div class="lab-output-placeholder">(Program finished cleanly with no stdout)</div>';
     } else {
       outEl.classList.add('error');
       var errHtml = '';
@@ -169,9 +197,10 @@
         errHtml += '<pre class="lab-pre" style="margin-bottom:8px;color:#e4e4e7">' + e(res.output) + '</pre>';
       }
       errHtml += '<pre class="lab-pre lab-error-text">' + e(res.stderr || 'Execution failed.') + '</pre>';
-      outEl.innerHTML = errHtml;
+      streamEl.innerHTML = errHtml;
     }
     if (!hasErr) outEl.classList.remove('error');
+    scrollTerminalToBottom();
   }
 
   async function syncAvailableLanguages() {
@@ -276,36 +305,111 @@
     });
   }
 
-  async function runSession(session, allowPrompt) {
-    var activeSeq = session.seq;
+  function appendLiveStdout(chunk) {
+    var streamEl = getOutputStreamEl();
+    if (!streamEl || !chunk) return;
+    if (!activeStreamPre) {
+      streamEl.innerHTML = '';
+      activeStreamPre = document.createElement('pre');
+      activeStreamPre.className = 'lab-pre';
+      streamEl.appendChild(activeStreamPre);
+    }
+    hasStreamedStdout = true;
+    activeStreamPre.textContent += String(chunk);
+    scrollTerminalToBottom();
+  }
+
+  function startInteractivePythonRun(seq, code, stdin) {
     var outEl = document.getElementById('ed-output');
+    var streamEl = getOutputStreamEl();
+    var msEl = document.getElementById('ed-runtime-ms');
+
+    hideInteractivePrompt();
+    activeStreamPre = null;
+    hasStreamedStdout = false;
+    setRunButtonBusy(true);
+    if (outEl) outEl.classList.remove('error');
+    if (streamEl) streamEl.innerHTML = '<div class="lab-output-placeholder">Executing PYTHON...</div>';
+    if (msEl) msEl.textContent = 'Running...';
+
+    activePyCtrl = global.SKRunners.startPythonSession(code, stdin, {
+      onStatus: function (statusMsg) {
+        if (seq !== runSeq || hasStreamedStdout || !streamEl) return;
+        streamEl.innerHTML = '<div class="lab-output-placeholder">' + e(statusMsg) + '</div>';
+      },
+      onStdout: function (chunk) {
+        if (seq !== runSeq) return;
+        appendLiveStdout(chunk);
+      },
+      onPrompt: function (promptText) {
+        if (seq !== runSeq) return;
+        if (!hasStreamedStdout && streamEl) {
+          streamEl.innerHTML = '';
+        }
+        setRunButtonBusy(false);
+        if (msEl) msEl.textContent = 'Waiting for input';
+        showInteractivePrompt(promptText);
+      },
+      onDone: function (res) {
+        if (seq !== runSeq) return;
+        activePyCtrl = null;
+        hideInteractivePrompt();
+        setRunButtonBusy(false);
+        var hasErr = !res.ok || Boolean(res.stderr);
+        if (msEl) {
+          msEl.textContent = (res.ok ? 'Done' : 'Error') + ' (' + (res.runtimeMs || 0) + ' ms)';
+        }
+        if (hasErr && outEl && streamEl) {
+          outEl.classList.add('error');
+          if (!hasStreamedStdout && res.output) {
+            appendLiveStdout(res.output);
+          } else if (!hasStreamedStdout) {
+            streamEl.innerHTML = '';
+          }
+          var errPre = document.createElement('pre');
+          errPre.className = 'lab-pre lab-error-text';
+          if (hasStreamedStdout) errPre.style.marginTop = '8px';
+          errPre.textContent = res.stderr || 'Execution failed.';
+          streamEl.appendChild(errPre);
+        } else {
+          if (outEl) outEl.classList.remove('error');
+          if (!hasStreamedStdout && streamEl) {
+            if (res.output) {
+              appendLiveStdout(res.output);
+            } else {
+              streamEl.innerHTML = '<div class="lab-output-placeholder">(Program finished cleanly with no stdout)</div>';
+            }
+          }
+        }
+        scrollTerminalToBottom();
+      },
+    });
+  }
+
+  async function runSingleShot(seq, lang, code, stdin) {
+    var outEl = document.getElementById('ed-output');
+    var streamEl = getOutputStreamEl();
     var msEl = document.getElementById('ed-runtime-ms');
 
     hideInteractivePrompt();
     setRunButtonBusy(true);
-    if (outEl) {
-      outEl.classList.remove('error');
-      outEl.innerHTML = '<div class="lab-output-placeholder">Executing ' + e(session.language.toUpperCase()) + '...</div>';
-    }
+    if (outEl) outEl.classList.remove('error');
+    if (streamEl) streamEl.innerHTML = '<div class="lab-output-placeholder">Executing ' + e(lang.toUpperCase()) + '...</div>';
     if (msEl) msEl.textContent = 'Running...';
 
     var res = await global.SKRunners.runCodeLab(
-      session.language,
-      session.code,
-      session.stdin,
+      lang,
+      code,
+      stdin,
       function (statusMsg) {
-        if (activeSeq !== runSeq || !outEl) return;
-        outEl.innerHTML = '<div class="lab-output-placeholder">' + e(statusMsg) + '</div>';
-      },
-      {
-        inputs: session.inputs,
-        allowPrompt: Boolean(allowPrompt),
+        if (seq !== runSeq || !streamEl) return;
+        streamEl.innerHTML = '<div class="lab-output-placeholder">' + e(statusMsg) + '</div>';
       }
     );
 
-    if (activeSeq !== runSeq) return;
+    if (seq !== runSeq) return;
     setRunButtonBusy(false);
-    renderResult(res, session.language);
+    renderResult(res, lang);
   }
 
   document.addEventListener('DOMContentLoaded', async function () {
@@ -321,69 +425,66 @@
 
     var langEl = document.getElementById('ed-lang');
     langEl.addEventListener('change', function () {
+      cancelActiveExecution();
       currentLang = langEl.value;
       editorCtrl.setLanguage(currentLang);
-      hideInteractivePrompt();
+      clearOutputPanel();
       updateBanner();
     });
 
     document.getElementById('ed-clear-btn').onclick = function () {
-      runSeq += 1;
-      if (isRunning && global.SKRunners && typeof global.SKRunners.terminateWorker === 'function') {
-        global.SKRunners.terminateWorker(currentLang);
-      }
-      inputSession = null;
-      setRunButtonBusy(false);
+      cancelActiveExecution();
       editorCtrl.setValue('');
       clearOutputPanel();
       global.SKToast.info('Editor and output cleared.');
     };
 
     document.getElementById('ed-clear-out').onclick = function () {
-      runSeq += 1;
-      if (isRunning && global.SKRunners && typeof global.SKRunners.terminateWorker === 'function') {
-        global.SKRunners.terminateWorker(currentLang);
-      }
-      inputSession = null;
-      setRunButtonBusy(false);
+      cancelActiveExecution();
       clearOutputPanel();
     };
 
     document.getElementById('ed-run-btn').onclick = async function () {
-      if (isRunning) return;
+      if (isRunning && !isAwaitingInput) return;
       var code = editorCtrl.getValue();
       var stdin = document.getElementById('ed-stdin').value || '';
 
+      cancelActiveExecution();
+
       if (!String(code || '').trim()) {
-        runSeq += 1;
-        inputSession = null;
         renderResult({ ok: false, output: '', stderr: 'No code to execute. Please enter code in the editor first.', runtimeMs: 0 }, currentLang);
         return;
       }
 
       runSeq += 1;
-      inputSession = {
-        seq: runSeq,
-        language: currentLang,
-        code: code,
-        stdin: stdin,
-        inputs: [],
-      };
-      await runSession(inputSession, currentLang === 'python');
+      if (currentLang === 'python') {
+        startInteractivePythonRun(runSeq, code, stdin);
+      } else {
+        await runSingleShot(runSeq, currentLang, code, stdin);
+      }
     };
 
-    document.getElementById('ed-term-prompt-box').onsubmit = async function (ev) {
+    document.getElementById('ed-term-prompt-box').onsubmit = function (ev) {
       ev.preventDefault();
-      if (!inputSession || inputSession.seq !== runSeq || isRunning) return;
+      if (!activePyCtrl || !isAwaitingInput) return;
       var inp = document.getElementById('ed-term-input');
       var val = inp ? inp.value : '';
-      inputSession.inputs.push(val);
-      await runSession(inputSession, true);
+      var ctrl = activePyCtrl;
+      hideInteractivePrompt();
+      setRunButtonBusy(true);
+      var msEl = document.getElementById('ed-runtime-ms');
+      if (msEl) msEl.textContent = 'Running...';
+      ctrl.submitInput(val);
     };
 
-    document.getElementById('ed-term-cancel').onclick = async function () {
-      if (!inputSession || inputSession.seq !== runSeq || isRunning) return;
-      await runSession(inputSession, false);
+    document.getElementById('ed-term-cancel').onclick = function () {
+      if (!activePyCtrl || !isAwaitingInput) return;
+      var ctrl = activePyCtrl;
+      hideInteractivePrompt();
+      setRunButtonBusy(true);
+      var msEl = document.getElementById('ed-runtime-ms');
+      if (msEl) msEl.textContent = 'Stopping...';
+      ctrl.sendEof();
     };
 
     document.getElementById('ed-save-btn').onclick = async function () {

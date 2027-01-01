@@ -5,16 +5,23 @@
   var WORKER_PATHS = {
     javascript: '/assets/js/workers/js-runner.worker.js',
     sql: '/assets/js/workers/sql-runner.worker.js',
-    python: '/assets/js/workers/py-runner.worker.js',
+    python: '/assets/js/workers/py-runner.worker.js?v=20270102',
     cpp: '/assets/js/workers/cpp-runner.worker.js',
     c: '/assets/js/workers/cpp-runner.worker.js',
   };
 
   var REUSABLE_LANGS = { python: true, sql: true };
   var persistentWorkers = {};
+  var sessionCounter = 0;
+  var activePythonSession = null;
 
   function terminatePersistentWorker(lang) {
     var key = String(lang || '').toLowerCase();
+    if (key === 'python' && activePythonSession) {
+      var prev = activePythonSession;
+      activePythonSession = null;
+      prev.abortSilently();
+    }
     var w = persistentWorkers[key];
     if (w) {
       try { w.terminate(); } catch (_) {}
@@ -74,8 +81,15 @@
 
       worker.onmessage = function (ev) {
         var data = ev.data || {};
-        if (data.status === 'loading') {
+        if (data.status === 'loading' || data.status === 'running') {
           if (typeof onStatus === 'function') onStatus(data.message || 'Loading WASM runtime...');
+          return;
+        }
+        if (data.type === 'stdout') {
+          return;
+        }
+        if (data.type === 'input_request') {
+          worker.postMessage({ type: 'stdin_eof', runId: data.runId });
           return;
         }
         finish(data, false);
@@ -216,8 +230,228 @@
     };
   }
 
+  function startPythonSession(code, stdin, callbacks) {
+    var cb = callbacks || {};
+    var EXEC_TIMEOUT_MS = 15000;
+    var LOAD_TIMEOUT_MS = 35000;
+    var settled = false;
+    var awaitingInput = false;
+    var runId = 'py_run_' + (++sessionCounter) + '_' + Date.now();
+    var accumulatedOutput = '';
+    var totalCpuMs = 0;
+    var cpuSliceStart = 0;
+    var timer = null;
+    var worker = null;
+
+    if (activePythonSession) {
+      terminatePersistentWorker('python');
+    }
+
+    function clearWatchdog() {
+      if (timer) {
+        global.clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    function armWatchdog(ms, label) {
+      clearWatchdog();
+      timer = global.setTimeout(function () {
+        finalize(
+          {
+            ok: false,
+            output: accumulatedOutput,
+            stderr: label || ('Time Limit Exceeded (' + ms + 'ms) — terminated inside isolated browser Web Worker.'),
+            runtimeMs: totalCpuMs + (cpuSliceStart ? Math.round(performance.now() - cpuSliceStart) : ms),
+          },
+          true
+        );
+      }, ms);
+    }
+
+    function detachWorker(forceKill) {
+      if (worker) {
+        worker.onmessage = null;
+        worker.onerror = null;
+        if (forceKill) {
+          try { worker.terminate(); } catch (_) {}
+          if (persistentWorkers.python === worker) {
+            delete persistentWorkers.python;
+          }
+        }
+      }
+    }
+
+    function finalize(res, forceKill) {
+      if (settled) return;
+      settled = true;
+      awaitingInput = false;
+      clearWatchdog();
+      if (activePythonSession === ctrl) {
+        activePythonSession = null;
+      }
+      detachWorker(forceKill);
+      if (typeof cb.onDone === 'function') {
+        cb.onDone(res);
+      }
+    }
+
+    var ctrl = {
+      submitInput: function (val) {
+        if (settled || !awaitingInput || !worker) return false;
+        awaitingInput = false;
+        cpuSliceStart = performance.now();
+        armWatchdog(EXEC_TIMEOUT_MS);
+        worker.postMessage({
+          type: 'stdin_reply',
+          runId: runId,
+          value: val === undefined || val === null ? '' : String(val),
+        });
+        return true;
+      },
+      sendEof: function () {
+        if (settled || !awaitingInput || !worker) return false;
+        awaitingInput = false;
+        cpuSliceStart = performance.now();
+        armWatchdog(EXEC_TIMEOUT_MS);
+        worker.postMessage({
+          type: 'stdin_eof',
+          runId: runId,
+        });
+        return true;
+      },
+      cancel: function () {
+        if (settled) return;
+        settled = true;
+        awaitingInput = false;
+        clearWatchdog();
+        if (activePythonSession === ctrl) {
+          activePythonSession = null;
+        }
+        detachWorker(true);
+      },
+      abortSilently: function () {
+        settled = true;
+        awaitingInput = false;
+        clearWatchdog();
+        detachWorker(false);
+      },
+    };
+
+    try {
+      if (persistentWorkers.python) {
+        worker = persistentWorkers.python;
+      } else {
+        worker = new global.Worker(WORKER_PATHS.python);
+        persistentWorkers.python = worker;
+      }
+    } catch (err) {
+      global.setTimeout(function () {
+        finalize(
+          {
+            ok: false,
+            output: '',
+            stderr: 'Web Worker initialization failed: ' + (err && err.message ? err.message : String(err)),
+            runtimeMs: 0,
+          },
+          true
+        );
+      }, 0);
+      return ctrl;
+    }
+
+    activePythonSession = ctrl;
+    armWatchdog(
+      LOAD_TIMEOUT_MS,
+      'Python 3 WASM initialization timed out (' + LOAD_TIMEOUT_MS + 'ms) — check your network connection or try again.'
+    );
+
+    worker.onmessage = function (ev) {
+      if (settled) return;
+      var data = ev.data || {};
+      if (data.status === 'loading') {
+        if (typeof cb.onStatus === 'function') {
+          cb.onStatus(data.message || 'Initializing Python 3 WASM runtime...');
+        }
+        return;
+      }
+      if (data.runId && data.runId !== runId) return;
+
+      if (data.status === 'running' || data.type === 'status') {
+        if (!cpuSliceStart) cpuSliceStart = performance.now();
+        armWatchdog(EXEC_TIMEOUT_MS);
+        if (typeof cb.onStatus === 'function' && data.message) {
+          cb.onStatus(data.message);
+        }
+        return;
+      }
+
+      if (data.type === 'stdout') {
+        var chunk = String(data.text || '');
+        accumulatedOutput += chunk;
+        if (typeof cb.onStdout === 'function') {
+          cb.onStdout(chunk);
+        }
+        return;
+      }
+
+      if (data.type === 'input_request') {
+        clearWatchdog();
+        if (cpuSliceStart) {
+          totalCpuMs += Math.max(0, Math.round(performance.now() - cpuSliceStart));
+          cpuSliceStart = 0;
+        }
+        awaitingInput = true;
+        if (typeof cb.onPrompt === 'function') {
+          cb.onPrompt(data.prompt === undefined || data.prompt === null ? '' : String(data.prompt));
+        }
+        return;
+      }
+
+      if (data.type === 'done' || typeof data.ok === 'boolean') {
+        if (cpuSliceStart) {
+          totalCpuMs += Math.max(0, Math.round(performance.now() - cpuSliceStart));
+          cpuSliceStart = 0;
+        }
+        finalize(
+          {
+            ok: Boolean(data.ok),
+            output: data.output !== undefined ? String(data.output) : accumulatedOutput,
+            stderr: data.stderr ? String(data.stderr) : '',
+            runtimeMs: totalCpuMs || (data.runtimeMs || 0),
+          },
+          false
+        );
+      }
+    };
+
+    worker.onerror = function (err) {
+      finalize(
+        {
+          ok: false,
+          output: accumulatedOutput,
+          stderr: (err && err.message) || 'Python worker execution failed cleanly.',
+          runtimeMs: totalCpuMs,
+        },
+        true
+      );
+    };
+
+    worker.postMessage({
+      type: 'run',
+      mode: 'run',
+      runId: runId,
+      code: String(code || ''),
+      stdin: String(stdin || ''),
+      allowPrompt: true,
+    });
+
+    return ctrl;
+  }
+
   global.SKRunners = {
     runCodeLab: runCodeLab,
+    startPythonSession: startPythonSession,
     evaluatePracticeCases: evaluatePracticeCases,
     terminateWorker: terminatePersistentWorker,
   };

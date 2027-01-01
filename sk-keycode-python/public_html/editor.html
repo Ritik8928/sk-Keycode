@@ -58,14 +58,16 @@
             <textarea id="ed-stdin" class="lab-stdin" placeholder="Optional stdin inputs separated by newline..."></textarea>
           </div>
           <div id="ed-output" class="lab-output" role="region" aria-live="polite">
-            <div class="lab-output-placeholder">Click &quot;Run Code&quot; to execute inside an isolated browser Web Worker.</div>
+            <div id="ed-output-stream" class="lab-output-stream">
+              <div class="lab-output-placeholder">Click &quot;Run Code&quot; to execute inside an isolated browser Web Worker.</div>
+            </div>
+            <form id="ed-term-prompt-box" class="lab-term-inline sk-hidden">
+              <label for="ed-term-input" id="ed-term-label" class="lab-term-inline-prompt"></label>
+              <input type="text" id="ed-term-input" class="lab-term-inline-input" autocomplete="off" placeholder="Type input &amp; press Enter..." />
+              <button type="submit" id="ed-term-send" class="lab-term-inline-send">Enter</button>
+              <button type="button" id="ed-term-cancel" class="lab-term-inline-stop" title="Send EOF (Stop Input)">Stop</button>
+            </form>
           </div>
-          <form id="ed-term-prompt-box" class="lab-term-prompt sk-hidden">
-            <label for="ed-term-input" id="ed-term-label" class="lab-term-label">Input:</label>
-            <input type="text" id="ed-term-input" class="lab-term-input" autocomplete="off" placeholder="Enter value and press Enter..." />
-            <button type="submit" id="ed-term-send" class="lab-run-btn" style="padding:7px 12px;font-size:0.82rem">Send</button>
-            <button type="button" id="ed-term-cancel" class="lab-save-btn" style="padding:7px 10px;font-size:0.82rem">EOF / Stop</button>
-          </form>
         </div>
       </section>
     </div>

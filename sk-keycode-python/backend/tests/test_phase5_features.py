@@ -942,3 +942,80 @@ def test_mandatory_password_setup_after_google_signup_no_skip(client, monkeypatc
     r_login_sid = tc.post("/api/auth/login", json={"identifier": "S901", "password": "ValidPass123", "loginType": "STUDENT"})
     assert r_login_sid.status_code == 200
     assert r_login_sid.get_json()["user"]["email"] == "new.google.user@example.com"
+
+
+def test_codelab_resumable_interactive_python_assets_and_ast_suspension():
+    import ast
+    import asyncio
+    import inspect
+    import re
+
+    pub_dir = os.path.join(PY_ROOT_DIR, "public_html")
+    with open(os.path.join(pub_dir, "editor.html"), "r", encoding="utf-8") as fh:
+        ed_html = fh.read()
+    with open(os.path.join(pub_dir, "assets", "js", "runners.js"), "r", encoding="utf-8") as fh:
+        runners_js = fh.read()
+    with open(os.path.join(pub_dir, "assets", "js", "pages", "editor.js"), "r", encoding="utf-8") as fh:
+        editor_js = fh.read()
+    with open(os.path.join(pub_dir, "assets", "js", "workers", "py-runner.worker.js"), "r", encoding="utf-8") as fh:
+        worker_js = fh.read()
+
+    # Prompt form must be mounted inside #ed-output terminal container
+    out_match = re.search(r'<div id="ed-output"[\s\S]*?<form id="ed-term-prompt-box"[\s\S]*?</form>\s*</div>', ed_html)
+    assert out_match is not None
+
+    # No replay-based inputSession loop in editor.js; genuinely resumable startPythonSession is used
+    assert "startPythonSession" in runners_js
+    assert "startPythonSession" in editor_js
+    assert "inputSession.inputs.push" not in editor_js
+    assert "stdin_reply" in worker_js and "stdin_eof" in worker_js and "_SkNeedInput" not in worker_js
+
+    # Execute actual Python runtime bootstrap from py-runner.worker.js against a non-replay 5-input loop
+    m_boot = re.search(r"var PYTHON_RUNTIME_BOOTSTRAP = \[([\s\S]*?)\]\.join\('\\n'\);", worker_js)
+    assert m_boot is not None
+    py_lines = ast.literal_eval("[" + m_boot.group(1) + "]")
+    py_bootstrap = "\n".join(py_lines)
+
+    rt = {}
+    exec(compile(py_bootstrap, "<_sk_runtime>", "exec"), rt)
+
+    async def run_resumable_test():
+        streamed = []
+        side_effect_counter = 0
+        replies = iter(["10", "20", "30", "40", "50"])
+
+        def emit_cb(rid, chunk):
+            streamed.append(chunk)
+
+        async def wait_cb(rid, prompt):
+            return next(replies, None)
+
+        code = (
+            "a = []\n"
+            "for i in range(5):\n"
+            "    b = input('Enter number: ')\n"
+            "    a.append(b)\n"
+            "print(a)\n"
+        )
+        raw = await rt["_sk_execute_interactive"](
+            "r1", code, "", "[]", True, emit_cb, wait_cb
+        )
+        res = json.loads(raw)
+        assert res["ok"] is True
+        assert res["stderr"] == ""
+        assert "['10', '20', '30', '40', '50']" in res["stdout"]
+        assert res["stdout"].count("Enter number: ") == 5
+
+        # Genuine EOFError without silent empty string on EOF (None)
+        async def eof_cb(rid, prompt):
+            return None
+
+        raw_eof = await rt["_sk_execute_interactive"](
+            "r2", "print('Before')\nx = input('Num: ')", "", "[]", True, lambda r, c: None, eof_cb
+        )
+        res_eof = json.loads(raw_eof)
+        assert res_eof["ok"] is False
+        assert "Before\n" in res_eof["stdout"]
+        assert "EOFError: EOF when reading a line" in res_eof["stderr"]
+
+    asyncio.run(run_resumable_test())
