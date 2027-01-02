@@ -254,6 +254,63 @@
   max-width: 220px;
 }
 
+.adm-ann-table {
+  width: 100%;
+  min-width: 1400px;
+  table-layout: fixed;
+}
+
+.adm-ann-table th:nth-child(1),
+.adm-ann-table td:nth-child(1):not([colspan]) {
+  width: 280px;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  vertical-align: top;
+}
+
+.adm-ann-table th:nth-child(2),
+.adm-ann-table td:nth-child(2) {
+  width: 140px;
+}
+
+.adm-ann-table th:nth-child(3),
+.adm-ann-table td:nth-child(3) {
+  width: 165px;
+}
+
+.adm-ann-table th:nth-child(4),
+.adm-ann-table td:nth-child(4) {
+  width: 110px;
+}
+
+.adm-ann-table th:nth-child(5),
+.adm-ann-table td:nth-child(5) {
+  width: 95px;
+}
+
+.adm-ann-table th:nth-child(6),
+.adm-ann-table td:nth-child(6) {
+  width: 70px;
+}
+
+.adm-ann-table th:nth-child(7),
+.adm-ann-table td:nth-child(7) {
+  width: 260px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.adm-ann-table th:nth-child(8),
+.adm-ann-table td:nth-child(8) {
+  width: 280px;
+}
+
+.adm-ann-table td:nth-child(8) .adm-row-actions {
+  flex-wrap: nowrap;
+}
+
 .adm-row-actions {
   display: inline-flex;
   align-items: center;

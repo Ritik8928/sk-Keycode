@@ -481,7 +481,7 @@
             '<textarea id="adm-ann-msg" aria-label="Announcement Message" name="message" required minlength="5" rows="2" class="sk-textarea" style="grid-column:1/-1" placeholder="Announcement or website recommendation details..."></textarea>' +
             '<div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button type="submit" class="sk-submit-btn" style="max-width:260px">Publish to Selected Audience</button></div>' +
           '</form>' +
-          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Title</th><th>Type</th><th>Audience</th><th>Priority</th><th>Status</th><th>Reads</th><th>Published</th><th>Actions</th></tr></thead><tbody>' +
+          '<div class="adm-table-wrap"><table class="adm-table adm-ann-table"><thead><tr><th>Title</th><th>Type</th><th>Audience</th><th>Priority</th><th>Status</th><th>Reads</th><th>Published</th><th>Actions</th></tr></thead><tbody>' +
             (annPg.items.length
               ? annPg.items.map(function (an) {
                   var isGlobal = an.audience === 'GLOBAL';
