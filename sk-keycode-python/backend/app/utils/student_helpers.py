@@ -5,6 +5,7 @@ import re
 from typing import Any, Dict, List, Optional
 from pymysql.connections import Connection
 
+from ..db import execute, query_all, transaction
 from ..repositories import user_repo
 from ..utils.ids import to_id_str
 
@@ -60,17 +61,32 @@ def ensure_default_courses(conn: Optional[Connection] = None) -> None:
         user_repo.ensure_course_seeded(course, conn=conn)
 
 
+_REG_ID_RE = re.compile(r"^SK-(\d{2})-(\d{3})$")
+_OFFICIAL_STU_ID_RE = re.compile(r"^SKS-(\d{3})-(\d{3})$")
+
+
+def _format_registration_id(serial: int) -> str:
+    return f"SK-{serial // 1000:02d}-{serial % 1000:03d}"
+
+
+def _format_official_student_id(serial: int) -> str:
+    return f"SKS-{serial // 1000:03d}-{serial % 1000:03d}"
+
+
 def generate_next_registration_id(conn: Optional[Connection] = None) -> str:
-    existing = user_repo.list_student_ids_matching_pattern(r"^S[0-9]+$", conn=conn)
+    existing = user_repo.list_student_ids_matching_pattern(r"^SK-[0-9]{2}-[0-9]{3}$", conn=conn)
     max_serial = 0
     for row in existing:
-        for val in (row.get("registrationId"), row.get("studentId")):
-            if isinstance(val, str) and len(val) > 1 and val.startswith("S") and val[1:].isdigit():
-                max_serial = max(max_serial, int(val[1:]))
+        for val in (row.get("registrationId"), row.get("studentId"), row.get("officialStudentId")):
+            if isinstance(val, str):
+                match = _REG_ID_RE.match(val.strip().upper())
+                if match:
+                    serial_num = int(match.group(1)) * 1000 + int(match.group(2))
+                    max_serial = max(max_serial, serial_num)
 
     serial = max_serial + 1
     while True:
-        candidate = f"S{serial:03d}"
+        candidate = _format_registration_id(serial)
         if not user_repo.exists_student_identifier(candidate, conn=conn):
             return candidate
         serial += 1
@@ -79,25 +95,75 @@ def generate_next_registration_id(conn: Optional[Connection] = None) -> str:
 def generate_next_official_student_id(
     year: Optional[int] = None, conn: Optional[Connection] = None
 ) -> str:
-    safe_year = int(year) if year else datetime.now(timezone.utc).year
-    sql_pattern = f"^SKS-[0-9]+-{safe_year}$"
-    py_regex = re.compile(rf"^SKS-(\d+)-{safe_year}$")
-    existing = user_repo.list_student_ids_matching_pattern(sql_pattern, conn=conn)
+    del year  # Sequential SKS-000-000 format independent of calendar year
+    existing = user_repo.list_student_ids_matching_pattern(r"^SKS-[0-9]{3}-[0-9]{3}$", conn=conn)
 
     max_serial = 0
     for row in existing:
-        for val in (row.get("officialStudentId"), row.get("studentId")):
+        for val in (row.get("officialStudentId"), row.get("studentId"), row.get("registrationId")):
             if isinstance(val, str):
-                match = py_regex.match(val)
+                match = _OFFICIAL_STU_ID_RE.match(val.strip().upper())
                 if match:
-                    max_serial = max(max_serial, int(match.group(1)))
+                    serial_num = int(match.group(1)) * 1000 + int(match.group(2))
+                    max_serial = max(max_serial, serial_num)
 
     serial = max_serial + 1
     while True:
-        candidate = f"SKS-{serial:04d}-{safe_year}"
+        candidate = _format_official_student_id(serial)
         if not user_repo.exists_student_identifier(candidate, conn=conn):
             return candidate
         serial += 1
+
+
+def backfill_missing_registration_ids(conn: Optional[Connection] = None) -> Dict[str, Any]:
+    """Assign permanent SK-00-000 Registration IDs to existing student users missing one."""
+    updated_users: List[Dict[str, str]] = []
+    with transaction(conn) as tx:
+        rows = query_all(
+            """SELECT id, student_id, registration_id, official_student_id, is_official_student
+               FROM users
+               WHERE role = 'STUDENT' AND (registration_id IS NULL OR TRIM(registration_id) = '')
+               ORDER BY created_at ASC, id ASC
+               FOR UPDATE""",
+            conn=tx,
+        )
+        for row in rows:
+            uid = row["id"]
+            reg_id = generate_next_registration_id(conn=tx)
+            is_official = bool(row.get("is_official_student") and row.get("official_student_id"))
+            if is_official:
+                execute(
+                    "UPDATE users SET registration_id = %s WHERE id = %s",
+                    (reg_id, uid),
+                    conn=tx,
+                )
+                execute(
+                    "UPDATE student_profiles SET registration_id = %s WHERE user_id = %s",
+                    (reg_id, uid),
+                    conn=tx,
+                )
+            else:
+                execute(
+                    """UPDATE users
+                       SET registration_id = %s, student_id = %s, official_student_id = NULL
+                       WHERE id = %s""",
+                    (reg_id, reg_id, uid),
+                    conn=tx,
+                )
+                execute(
+                    """UPDATE student_profiles
+                       SET registration_id = %s, student_id = %s, official_student_id = NULL, course = NULL
+                       WHERE user_id = %s""",
+                    (reg_id, reg_id, uid),
+                    conn=tx,
+                )
+                execute(
+                    "UPDATE portfolios SET student_id = %s WHERE user_id = %s",
+                    (reg_id, uid),
+                    conn=tx,
+                )
+            updated_users.append({"userId": uid, "registrationId": reg_id, "official": str(is_official)})
+    return {"backfilledCount": len(updated_users), "updated": updated_users}
 
 
 def _clean_auto_text(val: Any, pattern: re.Pattern) -> str:
@@ -194,6 +260,7 @@ def build_composed_user(
         "officialStudentId": user.get("officialStudentId") or None,
         "adminUserId": user.get("adminUserId") or None,
         "applicationId": resolved_application_id,
+        "admissionStatus": adm.get("status") or None,
         "firstName": user.get("firstName") or prof.get("firstName") or None,
         "middleName": user.get("middleName") or prof.get("middleName") or None,
         "lastName": user.get("lastName") or prof.get("lastName") or None,

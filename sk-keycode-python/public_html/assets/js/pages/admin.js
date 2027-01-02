@@ -9,8 +9,8 @@
 
   var SECTIONS = [
     { id: 'dashboard', label: 'Dashboard', sub: 'Live enrollment metrics, monthly trends, and recent records.' },
-    { id: 'students', label: 'New Student Register', sub: 'Assign Official SKS IDs and manage enrolled classroom students.' },
-    { id: 'registrations', label: 'Registrations', sub: 'Review self-registered learner accounts and promote students.' },
+    { id: 'students', label: 'New Student Register', sub: 'Select a registered user, assign a course, and generate their permanent SKS-000-000 Student ID.' },
+    { id: 'registrations', label: 'Registrations', sub: 'Review registered learner accounts with Registration IDs and register students.' },
     { id: 'enquiries', label: 'Admissions & Enquiries', sub: 'Review Join Us applications, generate receipts, and manage enquiries.' },
     { id: 'courses', label: 'Courses & Subjects', sub: 'Maintain published courses and curriculum subject categories.' },
     { id: 'notes', label: 'Notes & Lessons', sub: 'Publish, edit, or organize structured chapter notes.' },
@@ -81,13 +81,73 @@
     '</div>';
   }
 
+  function getEligibleUsersForStudentReg() {
+    var q = String(st.nsUserSearch || '').trim().toLowerCase();
+    return (st.allUsers || []).filter(function (u) {
+      if (u.role !== 'STUDENT' || u.isOfficialStudent || u.officialStudentId) return false;
+      if (!q) return true;
+      return String(u.name || '').toLowerCase().indexOf(q) !== -1 ||
+        String(u.email || '').toLowerCase().indexOf(q) !== -1 ||
+        String(u.registrationId || u.studentId || '').toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function getPublishedCourses() {
+    return (Array.isArray(st.courses) ? st.courses : []).filter(function (c) {
+      return Boolean(c && c.isPublished);
+    });
+  }
+
+  function findPublishedCourseMatch(selectedCourse) {
+    var sel = String(selectedCourse || '').trim().toLowerCase();
+    if (!sel) return null;
+    return getPublishedCourses().find(function (c) {
+      var title = String(c.title || '').trim().toLowerCase();
+      var slug = String(c.slug || '').trim().toLowerCase();
+      return title === sel || (slug && slug === sel);
+    }) || null;
+  }
+
+  function renderCourseOptionsHtml(selectedCourse, allowEmpty, emptyLabel) {
+    var list = getPublishedCourses();
+    var matchedDoc = findPublishedCourseMatch(selectedCourse);
+    var matchedTitle = matchedDoc ? String(matchedDoc.title || '').trim() : '';
+    if (!list.length) {
+      return '<option value="">No published courses available</option>';
+    }
+    var opts = allowEmpty ? '<option value="">' + e(emptyLabel || '-- Select Course * --') + '</option>' : '';
+    list.forEach(function (c) {
+      var title = String(c.title || '').trim();
+      if (!title) return;
+      var selected = Boolean(matchedTitle && title.toLowerCase() === matchedTitle.toLowerCase());
+      opts += '<option value="' + e(title) + '"' + (selected ? ' selected' : '') + '>' + e(title) + '</option>';
+    });
+    return opts;
+  }
+
+  function renderSelectedUserPreviewHtml(u) {
+    if (!u) {
+      return '<span style="color:var(--text-secondary)">Select a registered user above to verify their Registration ID and profile details before assigning a Student ID.</span>';
+    }
+    return (
+      '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">' +
+        '<span><strong>Registration ID:</strong> <code style="font-family:var(--font-mono);font-weight:700;color:#c62828">' + e(u.registrationId || u.studentId || '-') + '</code></span>' +
+        '<span><strong>Name:</strong> ' + e(u.name) + '</span>' +
+        '<span><strong>Email:</strong> ' + e(u.email) + '</span>' +
+        '<span><strong>Mobile:</strong> ' + e(u.phone || '-') + '</span>' +
+      '</div>'
+    );
+  }
+
   function getFilteredStudents() {
     var q = st.stuSearch.trim().toLowerCase();
     if (!q) return st.officialStudents;
     return st.officialStudents.filter(function (s) {
       return s.name.toLowerCase().indexOf(q) !== -1 ||
         s.email.toLowerCase().indexOf(q) !== -1 ||
-        String(s.officialStudentId || s.studentId).toLowerCase().indexOf(q) !== -1;
+        String(s.officialStudentId || s.studentId).toLowerCase().indexOf(q) !== -1 ||
+        String(s.registrationId || '').toLowerCase().indexOf(q) !== -1 ||
+        String(s.course || '').toLowerCase().indexOf(q) !== -1;
     });
   }
 
@@ -95,7 +155,13 @@
     var rq = st.regSearch.trim().toLowerCase();
     return st.registrations.filter(function (r) {
       if (st.regStatus && r.status !== st.regStatus) return false;
-      if (rq && r.name.toLowerCase().indexOf(rq) === -1 && r.email.toLowerCase().indexOf(rq) === -1 && String(r.studentId).toLowerCase().indexOf(rq) === -1) return false;
+      if (
+        rq &&
+        r.name.toLowerCase().indexOf(rq) === -1 &&
+        r.email.toLowerCase().indexOf(rq) === -1 &&
+        String(r.registrationId || r.studentId || '').toLowerCase().indexOf(rq) === -1 &&
+        String(r.officialStudentId || '').toLowerCase().indexOf(rq) === -1
+      ) return false;
       return true;
     });
   }
@@ -103,12 +169,13 @@
   function renderStudentsRowsHtml(list) {
     var pg = paginateList(list, 'students');
     if (!pg.items.length) {
-      return '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:20px">No matching official students found.</td></tr>';
+      return '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:20px">No matching official students found.</td></tr>';
     }
     return pg.items.map(function (s) {
       var sid = s.officialStudentId || s.studentId;
       return '<tr>' +
         '<td style="font-family:var(--font-mono);font-weight:700">' + e(sid) + '</td>' +
+        '<td style="font-family:var(--font-mono);color:var(--text-secondary)">' + e(s.registrationId || '-') + '</td>' +
         '<td>' + e(s.name) + '</td>' +
         '<td>' + e(s.email) + '</td>' +
         '<td>' + e(s.course || '-') + '</td>' +
@@ -126,19 +193,22 @@
   function renderRegistrationsRowsHtml(regs) {
     var pg = paginateList(regs, 'registrations');
     if (!pg.items.length) {
-      return '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:20px">No matching self-registrations found.</td></tr>';
+      return '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:20px">No matching registered accounts found.</td></tr>';
     }
     return pg.items.map(function (r) {
+      var isOff = Boolean(r.isOfficialStudent && r.officialStudentId);
+      var regCode = r.registrationId || r.studentId || '-';
       return '<tr>' +
-        '<td style="font-family:var(--font-mono);font-weight:700">' + e(r.registrationId || r.studentId) + '</td>' +
+        '<td style="font-family:var(--font-mono);font-weight:700">' + e(regCode) + '</td>' +
         '<td>' + e(r.name) + '</td>' +
         '<td>' + e(r.email) + '</td>' +
-        '<td>' + (r.isOfficialStudent ? '<span class="adm-pill-ok">' + e(r.officialStudentId) + '</span>' : '<span class="adm-pill-info">Personal ID</span>') + '</td>' +
+        '<td>' + (isOff ? '<span class="adm-pill-ok">' + e(r.officialStudentId) + '</span>' : '<span class="adm-pill-info">-</span>') + '</td>' +
+        '<td>' + e(isOff && r.course ? r.course : '-') + '</td>' +
         '<td><span class="' + pillClass(r.status) + '">' + e(r.status) + '</span></td>' +
         '<td>' + e(global.SKApi.formatDateIN(r.createdAt)) + '</td>' +
         '<td><div class="adm-row-actions">' +
-          '<a href="/portfolio/' + encodeURIComponent(r.studentId) + '" class="adm-mini-btn">View</a>' +
-          (!r.isOfficialStudent ? '<button type="button" class="adm-mini-btn primary" data-promote-stu="' + e(r.id) + '">Promote SKS</button>' : '') +
+          '<a href="/portfolio/' + encodeURIComponent(r.officialStudentId || r.registrationId || r.studentId) + '" class="adm-mini-btn">View</a>' +
+          (!isOff ? '<button type="button" class="adm-mini-btn primary" data-promote-stu="' + e(r.id) + '">Register Student</button>' : '') +
           '<button type="button" class="adm-mini-btn" data-edit-stu="' + e(r.id) + '">Edit</button>' +
           '<button type="button" class="adm-mini-btn danger" data-del-stu="' + e(r.id) + '">Del</button>' +
         '</div></td>' +
@@ -191,7 +261,7 @@
             '<div class="adm-activity-list">' +
               (st.activities.length
                 ? st.activities.slice(0, 12).map(function (a) {
-                    return '<div style="padding:9px 11px;border-radius:8px;background:#f9fafb;border:1px solid var(--border);font-size:0.81rem"><strong>' + e(a.type) + '</strong><div style="margin-top:2px">' + e(a.description) + '</div><small style="color:var(--text-secondary)">' + e(global.SKApi.formatDateTimeIN(a.createdAt)) + '</small></div>';
+                    return '<div style="padding:9px 11px;border-radius:8px;background:#f7f7f8;border:1px solid var(--border);font-size:0.81rem"><strong>' + e(a.type) + '</strong><div style="margin-top:2px">' + e(a.description) + '</div><small style="color:var(--text-secondary)">' + e(global.SKApi.formatDateTimeIN(a.createdAt)) + '</small></div>';
                   }).join('')
                 : '<p style="font-size:0.84rem;color:var(--text-secondary)">No recent activities recorded.</p>') +
             '</div>' +
@@ -202,23 +272,39 @@
     if (st.section === 'students') {
       var list = getFilteredStudents();
       var stuPg = paginateList(list, 'students');
+      var eligibleUsers = getEligibleUsersForStudentReg();
+      var publishedCourses = getPublishedCourses();
+      var selectedRegUser = eligibleUsers.find(function (u) { return u.id === st.nsSelectedUserId; }) || null;
       return headHtml +
         '<div class="adm-panel">' +
-          '<h2 style="font-size:1rem;font-weight:700;margin-bottom:12px">Register New Official Student (SKS-####-YYYY)</h2>' +
+          '<h2 style="font-size:1rem;font-weight:700;margin-bottom:4px">New Student Registration (Assign SKS-000-000)</h2>' +
+          '<p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:12px">Select an existing registered website user and assign a published course from the catalog. A permanent Student ID (<code style="font-family:var(--font-mono)">SKS-000-000</code>) is generated once per student.</p>' +
           '<form id="adm-create-stu-form" class="adm-create-grid">' +
-            '<input id="adm-ns-name" aria-label="Full Name" name="name" required class="sk-input" placeholder="Full Name *" />' +
-            '<input id="adm-ns-email" aria-label="Email Address" name="email" type="email" required class="sk-input" placeholder="Email Address *" />' +
-            '<input id="adm-ns-phone" aria-label="10-digit Mobile" name="phone" class="sk-input" placeholder="10-digit Mobile" />' +
-            '<input id="adm-ns-pw" aria-label="Initial Password" name="password" type="password" required minlength="6" autocomplete="new-password" class="sk-input" placeholder="Initial Password *" />' +
-            '<input id="adm-ns-course" aria-label="Course" name="course" class="sk-input" value="Full Stack" placeholder="Course" />' +
+            '<input id="adm-ns-user-search" aria-label="Search Registered User" class="sk-input" placeholder="Filter user by name, email or SK-00-000..." value="' + e(st.nsUserSearch || '') + '" />' +
+            '<select id="adm-ns-user" aria-label="Select Registered User" name="userId" required class="sk-select adm-span-2">' +
+              (eligibleUsers.length
+                ? '<option value="">-- Select Registered User (' + eligibleUsers.length + ' eligible) * --</option>' +
+                  eligibleUsers.map(function (u) {
+                    var regLbl = u.registrationId || u.studentId || '-';
+                    return '<option value="' + e(u.id) + '"' + (st.nsSelectedUserId === u.id ? ' selected' : '') + '>' +
+                      e(u.name) + ' — ' + e(u.email) + ' (' + e(regLbl) + ')' +
+                    '</option>';
+                  }).join('')
+                : '<option value="">No unregistered users available (all registered users are already students)</option>') +
+            '</select>' +
+            '<select id="adm-ns-course" aria-label="Select Course" name="course" required class="sk-select">' +
+              renderCourseOptionsHtml('', true) +
+            '</select>' +
             '<select id="adm-ns-batch" aria-label="Batch Timing" name="batchTiming" class="sk-select"><option value="Morning">Morning</option><option value="Afternoon">Afternoon</option><option value="Evening" selected>Evening</option><option value="Weekend">Weekend</option></select>' +
-            '<input id="adm-ns-city" aria-label="City" name="city" class="sk-input" value="Panvel" placeholder="City" />' +
             '<input id="adm-ns-app" aria-label="Linked Application ID" name="applicationId" class="sk-input" placeholder="Linked APP##### (Optional)" />' +
-            '<button type="submit" class="sk-submit-btn">Register Official Student</button>' +
+            '<div id="adm-ns-user-preview" style="grid-column:1/-1;background:#ffffff;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:0.83rem">' +
+              renderSelectedUserPreviewHtml(selectedRegUser) +
+            '</div>' +
+            '<div class="adm-form-actions"><button type="submit" id="adm-ns-submit-btn" class="sk-submit-btn"' + (eligibleUsers.length && publishedCourses.length ? '' : ' disabled') + '>Register New Student</button></div>' +
           '</form>' +
           '<div class="adm-toolbar"><h3 style="font-size:0.98rem;font-weight:700">Official Students (<span id="adm-stu-count">' + list.length + '</span>)</h3>' +
-            '<div class="adm-toolbar-controls"><input id="adm-stu-search" name="stuSearch" aria-label="Search official students" class="sk-input adm-filter-input" placeholder="Filter by ID, name or email..." value="' + e(st.stuSearch) + '" /></div></div>' +
-          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Official ID</th><th>Name</th><th>Email</th><th>Course</th><th>Batch</th><th>Status</th><th>Actions</th></tr></thead><tbody id="adm-stu-tbody">' +
+            '<div class="adm-toolbar-controls"><input id="adm-stu-search" name="stuSearch" aria-label="Search official students" class="sk-input adm-filter-input" placeholder="Filter by SKS ID, SK ID, name, course..." value="' + e(st.stuSearch) + '" /></div></div>' +
+          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Student ID</th><th>Registration ID</th><th>Name</th><th>Email</th><th>Course</th><th>Batch</th><th>Status</th><th>Actions</th></tr></thead><tbody id="adm-stu-tbody">' +
             renderStudentsRowsHtml(list) +
           '</tbody></table></div>' +
           '<div id="adm-stu-pg">' + renderPaginationHtml(stuPg) + '</div>' +
@@ -231,13 +317,13 @@
       return headHtml +
         '<div class="adm-panel">' +
           '<div class="adm-toolbar" style="margin-top:0">' +
-            '<h2 style="font-size:1rem;font-weight:700">Self-Registered Accounts (<span id="adm-reg-count">' + regs.length + '</span>)</h2>' +
+            '<h2 style="font-size:1rem;font-weight:700">Registered Accounts (<span id="adm-reg-count">' + regs.length + '</span>)</h2>' +
             '<div class="adm-toolbar-controls">' +
-              '<input id="adm-reg-search" name="regSearch" aria-label="Search self registrations" class="sk-input adm-filter-input" placeholder="Search registrations..." value="' + e(st.regSearch) + '" />' +
+              '<input id="adm-reg-search" name="regSearch" aria-label="Search registrations" class="sk-input adm-filter-input" placeholder="Search SK ID, SKS ID, name or email..." value="' + e(st.regSearch) + '" />' +
               '<select id="adm-reg-status" name="regStatus" aria-label="Filter registration status" class="sk-select adm-filter-select"><option value="">All Status</option><option value="ACTIVE"' + (st.regStatus === 'ACTIVE' ? ' selected' : '') + '>ACTIVE</option><option value="INACTIVE"' + (st.regStatus === 'INACTIVE' ? ' selected' : '') + '>INACTIVE</option><option value="SUSPENDED"' + (st.regStatus === 'SUSPENDED' ? ' selected' : '') + '>SUSPENDED</option></select>' +
             '</div>' +
           '</div>' +
-          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Personal ID</th><th>Name</th><th>Email</th><th>Official?</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="adm-reg-tbody">' +
+          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Registration ID</th><th>Name</th><th>Email</th><th>Student ID</th><th>Course</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="adm-reg-tbody">' +
             renderRegistrationsRowsHtml(regs) +
           '</tbody></table></div>' +
           '<div id="adm-reg-pg">' + renderPaginationHtml(regPg) + '</div>' +
@@ -286,9 +372,10 @@
             '<input id="adm-cr-desc" aria-label="Course Description" name="description" class="sk-input" placeholder="Short description" />' +
             '<button type="submit" class="sk-submit-btn">Add Course</button>' +
           '</form>' +
-          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Slug</th><th>Title</th><th>Category</th><th>Duration</th><th>Action</th></tr></thead><tbody>' +
+          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Slug</th><th>Title</th><th>Category</th><th>Duration</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
             st.courses.map(function (c) {
-              return '<tr><td style="font-family:var(--font-mono)">' + e(c.slug) + '</td><td>' + e(c.title) + '</td><td>' + e(c.category) + '</td><td>' + e(c.duration) + '</td><td><button type="button" class="adm-mini-btn danger" data-del-course="' + e(c.id) + '">Delete</button></td></tr>';
+              var pubBadge = c.isPublished ? '<span class="adm-pill-ok">Published</span>' : '<span class="adm-pill-warn">Unpublished</span>';
+              return '<tr><td style="font-family:var(--font-mono)">' + e(c.slug) + '</td><td>' + e(c.title) + '</td><td>' + e(c.category) + '</td><td>' + e(c.duration) + '</td><td>' + pubBadge + '</td><td><button type="button" class="adm-mini-btn danger" data-del-course="' + e(c.id) + '">Delete</button></td></tr>';
             }).join('') +
           '</tbody></table></div>' +
           '<hr style="margin:22px 0;border:none;border-top:1px solid var(--border)" />' +
@@ -434,7 +521,7 @@
             '<div><h2 style="font-size:1rem;font-weight:700">All Users &amp; Role Management (' + st.allUsers.length + ')</h2>' +
             '<p style="font-size:0.8rem;color:var(--text-secondary);margin-top:2px">Granting or revoking Administrator access requires explicit confirmation and 6-digit Email OTP verification sent to the target user.</p></div>' +
           '</div>' +
-          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Role Control</th></tr></thead><tbody>' +
+          '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Registration ID</th><th>Student ID</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Role Control</th></tr></thead><tbody>' +
             (usersPg.items.length
               ? usersPg.items.map(function (u) {
                   var isProtected = isProtectedSuperAdmin(u);
@@ -449,10 +536,11 @@
                   } else {
                     ctrlHtml = '<button type="button" class="adm-mini-btn primary" data-role-action="GRANT_ADMIN" data-role-uid="' + e(u.id) + '">Grant Admin</button>';
                   }
-                  return '<tr><td style="font-family:var(--font-mono)">' + e(u.officialStudentId || u.studentId) + '</td><td>' + e(u.name) + '</td><td>' + e(u.email) + '</td><td><span class="' + (u.role === 'ADMIN' ? 'adm-pill-warn' : 'adm-pill-info') + '">' + e(u.role) + '</span></td><td><span class="' + pillClass(u.status) + '">' + e(u.status) + '</span></td>' +
+                  var stuCol = u.role === 'ADMIN' ? (u.adminUserId || u.studentId) : (u.officialStudentId || '-');
+                  return '<tr><td style="font-family:var(--font-mono)">' + e(u.registrationId || '-') + '</td><td style="font-family:var(--font-mono)">' + e(stuCol) + '</td><td>' + e(u.name) + '</td><td>' + e(u.email) + '</td><td><span class="' + (u.role === 'ADMIN' ? 'adm-pill-warn' : 'adm-pill-info') + '">' + e(u.role) + '</span></td><td><span class="' + pillClass(u.status) + '">' + e(u.status) + '</span></td>' +
                     '<td>' + ctrlHtml + '</td></tr>';
                 }).join('')
-              : '<tr><td colspan="6" style="text-align:center;color:var(--text-secondary);padding:20px">No user records available.</td></tr>') +
+              : '<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:20px">No user records available.</td></tr>') +
           '</tbody></table></div>' +
           renderPaginationHtml(usersPg) +
         '</div>';
@@ -587,14 +675,20 @@
         var id = btn.getAttribute('data-edit-stu');
         var stu = st.allUsers.find(function (u) { return u.id === id; });
         if (!stu) return;
+        var isOfficialStu = Boolean(stu.isOfficialStudent || stu.officialStudentId);
+        var hasLegacyCourse = Boolean(stu.course && !findPublishedCourseMatch(stu.course));
         core.openAdminModal(
-          '<h3 class="sk-modal-title">Edit Student (' + e(stu.officialStudentId || stu.studentId) + ')</h3>' +
+          '<h3 class="sk-modal-title">Edit Student (' + e(stu.officialStudentId || stu.registrationId || stu.studentId) + ')</h3>' +
+          '<p style="font-size:0.8rem;color:var(--text-secondary);margin-top:4px">Registration ID: <code style="font-family:var(--font-mono)">' + e(stu.registrationId || '-') + '</code> &bull; Student ID: <code style="font-family:var(--font-mono)">' + e(stu.officialStudentId || '-') + '</code></p>' +
+          (hasLegacyCourse ? '<p style="font-size:0.78rem;color:#b45309;margin-top:4px">Current saved course (<strong>' + e(stu.course) + '</strong>) is not in published courses. Please select a published course before saving.</p>' : '') +
           '<form id="adm-modal-stu-form" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">' +
             '<input aria-label="Full Name" name="name" required class="sk-input" value="' + e(stu.name) + '" placeholder="Name" />' +
             '<input aria-label="Email Address" name="email" type="email" required class="sk-input" value="' + e(stu.email) + '" placeholder="Email" />' +
             '<input aria-label="Phone" name="phone" class="sk-input" value="' + e(stu.phone || '') + '" placeholder="Phone" />' +
             '<input aria-label="City" name="city" class="sk-input" value="' + e(stu.city || '') + '" placeholder="City" />' +
-            '<input aria-label="Course" name="course" class="sk-input" value="' + e(stu.course || 'Full Stack') + '" placeholder="Course" />' +
+            '<select aria-label="Course" name="course"' + (isOfficialStu ? ' required' : '') + ' class="sk-select">' +
+              renderCourseOptionsHtml(isOfficialStu ? (stu.course || '') : '', true, isOfficialStu ? '-- Select Published Course * --' : '-- Not Assigned --') +
+            '</select>' +
             '<select aria-label="Batch Timing" name="batchTiming" class="sk-select"><option value="Morning"' + (stu.batchTiming === 'Morning' ? ' selected' : '') + '>Morning</option><option value="Afternoon"' + (stu.batchTiming === 'Afternoon' ? ' selected' : '') + '>Afternoon</option><option value="Evening"' + ((stu.batchTiming || 'Evening') === 'Evening' ? ' selected' : '') + '>Evening</option><option value="Weekend"' + (stu.batchTiming === 'Weekend' ? ' selected' : '') + '>Weekend</option></select>' +
             '<select aria-label="Account Status" name="status" class="sk-select" style="grid-column:1/-1"><option value="ACTIVE"' + (stu.status === 'ACTIVE' ? ' selected' : '') + '>ACTIVE</option><option value="INACTIVE"' + (stu.status === 'INACTIVE' ? ' selected' : '') + '>INACTIVE</option><option value="SUSPENDED"' + (stu.status === 'SUSPENDED' ? ' selected' : '') + '>SUSPENDED</option></select>' +
             '<div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px"><button type="button" class="adm-mini-btn" id="adm-modal-x">Cancel</button><button type="submit" class="sk-submit-btn">Save</button></div>' +
@@ -643,33 +737,34 @@
         var reg = st.allUsers.find(function (u) { return u.id === uid; });
         if (!reg) return;
         core.openAdminModal(
-          '<h3 class="sk-modal-title">Promote ' + e(reg.name) + ' to Official SKS Student</h3>' +
+          '<h3 class="sk-modal-title">Register ' + e(reg.name) + ' as Official Student</h3>' +
+          '<p style="font-size:0.82rem;color:var(--text-secondary);margin-top:4px">Registration ID: <code style="font-family:var(--font-mono);font-weight:700">' + e(reg.registrationId || reg.studentId) + '</code> &bull; Generates permanent <code style="font-family:var(--font-mono)">SKS-000-000</code></p>' +
           '<form id="adm-promote-form" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">' +
             '<input aria-label="Full Name" name="name" required class="sk-input" value="' + e(reg.name) + '" placeholder="Full Name" />' +
             '<input aria-label="Email" name="email" type="email" required readonly class="sk-input" value="' + e(reg.email) + '" />' +
             '<input aria-label="Mobile" name="phone" class="sk-input" value="' + e(reg.phone || '') + '" placeholder="Mobile" />' +
-            '<input aria-label="Course" name="course" class="sk-input" value="' + e(reg.course || 'Full Stack') + '" placeholder="Course" />' +
+            '<select aria-label="Course" name="course" required class="sk-select">' + renderCourseOptionsHtml('', true) + '</select>' +
             '<select aria-label="Batch Timing" name="batchTiming" class="sk-select"><option value="Morning">Morning</option><option value="Afternoon">Afternoon</option><option value="Evening" selected>Evening</option><option value="Weekend">Weekend</option></select>' +
             '<input aria-label="City" name="city" class="sk-input" value="' + e(reg.city || 'Panvel') + '" placeholder="City" />' +
-            '<div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px"><button type="button" class="adm-mini-btn" id="adm-modal-x">Cancel</button><button type="submit" class="sk-submit-btn">Assign Official SKS ID</button></div>' +
+            '<div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:6px"><button type="button" class="adm-mini-btn" id="adm-modal-x">Cancel</button><button type="submit" class="sk-submit-btn">Register Student &amp; Assign SKS ID</button></div>' +
           '</form>'
         );
         document.getElementById('adm-modal-x').onclick = function () { core.openAdminModal(''); };
         document.getElementById('adm-promote-form').onsubmit = async function (ev) {
           ev.preventDefault();
           var fd = new FormData(ev.target);
-          var payload = Object.assign({ password: 'TempPromote#2026' }, Object.fromEntries(fd.entries()));
+          var payload = Object.assign({ userId: reg.id }, Object.fromEntries(fd.entries()));
           try {
             var res = await global.SKApi.apiFetch('/api/auth/admin/students', {
               method: 'POST',
               body: JSON.stringify(payload),
             });
             core.openAdminModal('');
-            global.SKToast.success('Assigned ' + ((res.student && res.student.officialStudentId) || 'Official ID') + '!');
+            global.SKToast.success('Assigned Student ID ' + ((res.student && res.student.officialStudentId) || 'SKS-000-000') + '!');
             await core.refreshAll();
             renderContentOnly();
           } catch (err) {
-            global.SKToast.error(err && err.message ? err.message : 'Promotion failed.');
+            global.SKToast.error(err && err.message ? err.message : 'Student registration failed.');
           }
         };
       };
@@ -790,20 +885,76 @@
       regStatus.onchange = function () { st.regStatus = regStatus.value; updateRegsTable(); };
     }
 
+    var nsUserSearch = document.getElementById('adm-ns-user-search');
+    var nsUserSel = document.getElementById('adm-ns-user');
+    var nsUserPreview = document.getElementById('adm-ns-user-preview');
+    var nsSubmitBtn = document.getElementById('adm-ns-submit-btn');
+    var refreshNsUserSelector = function () {
+      var listU = getEligibleUsersForStudentReg();
+      if (nsUserSel) {
+        if (!listU.length) {
+          nsUserSel.innerHTML = '<option value="">No matching unregistered users found</option>';
+          st.nsSelectedUserId = '';
+        } else {
+          if (!listU.some(function (u) { return u.id === st.nsSelectedUserId; })) {
+            st.nsSelectedUserId = '';
+          }
+          nsUserSel.innerHTML =
+            '<option value="">-- Select Registered User (' + listU.length + ' eligible) * --</option>' +
+            listU.map(function (u) {
+              var regLbl = u.registrationId || u.studentId || '-';
+              return '<option value="' + e(u.id) + '"' + (st.nsSelectedUserId === u.id ? ' selected' : '') + '>' +
+                e(u.name) + ' — ' + e(u.email) + ' (' + e(regLbl) + ')' +
+              '</option>';
+            }).join('');
+        }
+      }
+      if (nsSubmitBtn) nsSubmitBtn.disabled = !listU.length || !getPublishedCourses().length;
+      if (nsUserPreview) {
+        var matchedU = listU.find(function (u) { return u.id === st.nsSelectedUserId; }) || null;
+        nsUserPreview.innerHTML = renderSelectedUserPreviewHtml(matchedU);
+      }
+    };
+    if (nsUserSearch) {
+      nsUserSearch.oninput = function () {
+        st.nsUserSearch = nsUserSearch.value;
+        refreshNsUserSelector();
+      };
+    }
+    if (nsUserSel) {
+      nsUserSel.onchange = function () {
+        st.nsSelectedUserId = nsUserSel.value;
+        if (nsUserPreview) {
+          var matchedU = (st.allUsers || []).find(function (u) { return u.id === st.nsSelectedUserId; }) || null;
+          nsUserPreview.innerHTML = renderSelectedUserPreviewHtml(matchedU);
+        }
+      };
+    }
+
     var createStu = document.getElementById('adm-create-stu-form');
     if (createStu) {
       createStu.onsubmit = async function (ev) {
         ev.preventDefault();
         var submitBtn = createStu.querySelector('[type="submit"]');
         if (submitBtn && submitBtn.disabled) return;
-        if (submitBtn) submitBtn.disabled = true;
         var fd = new FormData(createStu);
+        var payload = Object.fromEntries(fd.entries());
+        if (!String(payload.userId || '').trim()) {
+          return global.SKToast.error('Please select a registered user first.');
+        }
+        if (!String(payload.course || '').trim()) {
+          return global.SKToast.error('Please select a course for the student.');
+        }
+        if (submitBtn) submitBtn.disabled = true;
         try {
-          await global.SKApi.apiFetch('/api/auth/admin/students', {
+          var createdRes = await global.SKApi.apiFetch('/api/auth/admin/students', {
             method: 'POST',
-            body: JSON.stringify(Object.fromEntries(fd.entries())),
+            body: JSON.stringify(payload),
           });
-          global.SKToast.success('Official student registered!');
+          st.nsSelectedUserId = '';
+          st.nsUserSearch = '';
+          var assignedSid = (createdRes && createdRes.student && createdRes.student.officialStudentId) || 'SKS-000-000';
+          global.SKToast.success('Registered student! Assigned Student ID: ' + assignedSid);
           await core.refreshAll();
           renderContentOnly();
         } catch (err) {
@@ -888,7 +1039,7 @@
           '<h3 class="sk-modal-title">Reject Admission Enquiry (' + e(appId) + ')</h3>' +
           '<p style="font-size:0.84rem;color:var(--text-secondary);margin-top:6px">Confirm rejection of this Join Us enquiry. An in-app status notification will be sent to the applicant.</p>' +
           '<form id="adm-reject-form" style="margin-top:12px;display:flex;flex-direction:column;gap:10px">' +
-            '<label for="adm-reject-reason" style="font-size:0.82rem;font-weight:600;color:#0f172a">Rejection Reason (Optional)</label>' +
+            '<label for="adm-reject-reason" style="font-size:0.82rem;font-weight:600;color:#202124">Rejection Reason (Optional)</label>' +
             '<textarea id="adm-reject-reason" name="reason" rows="3" maxlength="300" class="sk-textarea" placeholder="Explain briefly why the application was rejected (included in applicant notification if entered)..."></textarea>' +
             '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">' +
               '<button type="button" class="adm-mini-btn" id="adm-modal-x">Cancel</button>' +
@@ -1111,13 +1262,13 @@
 
     var csvStu = document.getElementById('adm-csv-stu');
     if (csvStu) csvStu.onclick = function () {
-      core.downloadCsv('sk-official-students.csv', ['Official ID', 'Name', 'Email', 'Course', 'Batch', 'City', 'Status'],
-        st.officialStudents.map(function (s) { return [s.officialStudentId || s.studentId, s.name, s.email, s.course, s.batchTiming, s.city, s.status]; }));
+      core.downloadCsv('sk-official-students.csv', ['Student ID', 'Registration ID', 'Name', 'Email', 'Course', 'Batch', 'City', 'Status'],
+        st.officialStudents.map(function (s) { return [s.officialStudentId || s.studentId, s.registrationId || '-', s.name, s.email, s.course || '-', s.batchTiming, s.city, s.status]; }));
     };
     var csvReg = document.getElementById('adm-csv-reg');
     if (csvReg) csvReg.onclick = function () {
-      core.downloadCsv('sk-registrations.csv', ['Personal ID', 'Official ID', 'Name', 'Email', 'Status', 'Joined'],
-        st.registrations.map(function (r) { return [r.studentId, r.officialStudentId || '-', r.name, r.email, r.status, r.createdAt]; }));
+      core.downloadCsv('sk-registrations.csv', ['Registration ID', 'Student ID', 'Name', 'Email', 'Course', 'Status', 'Joined'],
+        st.registrations.map(function (r) { return [r.registrationId || r.studentId, r.officialStudentId || '-', r.name, r.email, (r.isOfficialStudent && r.course) ? r.course : '-', r.status, r.createdAt]; }));
     };
     var csvAdm = document.getElementById('adm-csv-adm');
     if (csvAdm) csvAdm.onclick = function () {

@@ -19,8 +19,32 @@ html.sk-modal-open {
   overflow: hidden;
 }
 :focus-visible {
-  outline: 2px solid #dc2626;
+  outline: 2px solid #c62828;
   outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d0d0d4 #f7f7f8;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f7f7f8;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cccccc;
+  border-radius: 999px;
+  border: 2px solid #f7f7f8;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c62828;
 }
 
 body {
@@ -56,8 +80,13 @@ select {
   font-family: inherit;
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: #c62828;
+}
+
 ::selection {
-  background: rgba(220, 38, 38, 0.14);
+  background: rgba(198, 40, 40, 0.14);
   color: var(--text-primary);
 }
 
@@ -100,7 +129,7 @@ select {
 .sk-skeleton {
   display: block;
   border-radius: 10px;
-  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background: linear-gradient(90deg, #e5e5e5 25%, #f7f7f8 50%, #e5e5e5 75%);
   background-size: 200% 100%;
   animation: skShimmer 1.3s ease infinite;
 }
@@ -135,11 +164,11 @@ select {
   padding: 11px 14px;
   border-radius: 10px;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  color: #0f172a;
+  border: 1px solid #e5e5e5;
+  color: #202124;
   font-size: 0.86rem;
   font-weight: 600;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 10px 28px rgba(32, 33, 36, 0.14);
   animation: skToastIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -150,15 +179,15 @@ select {
 }
 
 .sk-toast-error {
-  border-color: #fca5a5;
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: #f5c6c6;
+  background: #fff5f5;
+  color: #c62828;
 }
 
 .sk-toast-info {
-  border-color: #d1d5db;
-  background: #f9fafb;
-  color: #111827;
+  border-color: #e5e5e5;
+  background: #f7f7f8;
+  color: #202124;
 }
 
 .sk-toast-close {
@@ -190,14 +219,14 @@ select {
   padding: 32px 28px;
   border-radius: 12px;
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-top: 3px solid #dc2626;
-  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.04);
+  border: 1px solid #e5e5e5;
+  border-top: 3px solid #c62828;
+  box-shadow: 0 2px 8px rgba(32, 33, 36, 0.04);
   display: grid;
   grid-template-columns: 1.35fr 0.65fr;
   align-items: center;
   gap: 24px;
-  color: #111827;
+  color: #202124;
 }
 
 .sk-admission-eyebrow {
@@ -205,7 +234,7 @@ select {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #dc2626;
+  color: #c62828;
   margin-bottom: 8px;
 }
 
@@ -215,11 +244,11 @@ select {
   font-weight: 700;
   line-height: 1.28;
   margin-bottom: 10px;
-  color: #111827;
+  color: #202124;
 }
 
 .sk-admission-desc {
-  color: #4b5563;
+  color: #666666;
   font-size: 0.94rem;
   line-height: 1.6;
 }
@@ -231,16 +260,16 @@ select {
   gap: 8px;
   padding: 12px 22px;
   border-radius: 8px;
-  background: #111827;
+  background: #c62828;
   color: #ffffff;
   font-weight: 600;
   font-size: 0.92rem;
-  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.12);
+  box-shadow: 0 2px 8px rgba(198, 40, 40, 0.22);
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .sk-admission-cta-btn:hover {
-  background: #dc2626;
+  background: #b71c1c;
   transform: translateY(-1px);
 }
 
@@ -261,19 +290,20 @@ select {
   min-height: 40px;
   padding: 9px 16px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--text-primary);
+  border: 1px solid #c62828;
+  background: #ffffff;
+  color: #c62828;
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .adm-btn-secondary:hover:not(:disabled),
 .sk-btn-secondary:hover:not(:disabled) {
-  background: var(--bg-elevated);
-  border-color: #cbd5e1;
+  background: #fff5f5;
+  border-color: #b71c1c;
+  color: #b71c1c;
 }
 
 .sk-hidden {

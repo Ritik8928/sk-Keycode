@@ -1,6 +1,6 @@
-/* SK KeyCode — Homepage Background Redesign (Dark Obsidian & Ember Lighting) + Preserved Cards */
+/* SK KeyCode — Homepage (White + Deep Red + Charcoal Theme) */
 body.home-page {
-  background: #090504;
+  background: #ffffff;
 }
 
 .home-wrapper {
@@ -10,7 +10,7 @@ body.home-page {
   min-height: 100%;
   padding-bottom: 8px;
   overflow-x: clip;
-  background: linear-gradient(180deg, #0b0605 0%, #140906 30%, #0d0605 68%, #090504 100%);
+  background: linear-gradient(180deg, #ffffff 0%, #f7f7f8 46%, #ffffff 100%);
 }
 
 .home-bg-backdrop {
@@ -20,10 +20,10 @@ body.home-page {
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 68% 52% at 24% 26%, rgba(212, 62, 22, 0.36) 0%, rgba(128, 28, 8, 0.16) 48%, rgba(11, 6, 5, 0) 76%),
-    radial-gradient(ellipse 58% 54% at 78% 38%, rgba(232, 78, 34, 0.3) 0%, rgba(140, 32, 10, 0.14) 52%, rgba(11, 6, 5, 0) 78%),
-    radial-gradient(ellipse 60% 48% at 62% 84%, rgba(186, 46, 14, 0.22) 0%, rgba(11, 6, 5, 0) 72%),
-    linear-gradient(180deg, #0b0605 0%, #130805 45%, #090504 100%);
+    radial-gradient(ellipse 68% 52% at 22% 24%, rgba(198, 40, 40, 0.06) 0%, rgba(229, 57, 53, 0.03) 48%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(ellipse 58% 54% at 80% 34%, rgba(255, 82, 82, 0.05) 0%, rgba(198, 40, 40, 0.025) 52%, rgba(255, 255, 255, 0) 78%),
+    radial-gradient(ellipse 60% 48% at 62% 84%, rgba(229, 57, 53, 0.04) 0%, rgba(247, 247, 248, 0) 72%),
+    linear-gradient(180deg, #ffffff 0%, #f7f7f8 52%, #ffffff 100%);
 }
 
 .home-bg-glow-top,
@@ -41,7 +41,7 @@ body.home-page {
   height: 360px;
   left: -8%;
   top: 10%;
-  background: radial-gradient(circle, rgba(234, 81, 40, 0.34) 0%, rgba(154, 38, 12, 0.12) 60%, transparent 100%);
+  background: radial-gradient(circle, rgba(198, 40, 40, 0.08) 0%, rgba(229, 57, 53, 0.03) 60%, transparent 100%);
 }
 
 .home-bg-glow-arc {
@@ -50,7 +50,7 @@ body.home-page {
   height: 440px;
   right: -12%;
   top: 18%;
-  background: radial-gradient(circle, rgba(242, 92, 42, 0.28) 0%, rgba(173, 42, 12, 0.14) 58%, transparent 100%);
+  background: radial-gradient(circle, rgba(255, 82, 82, 0.07) 0%, rgba(198, 40, 40, 0.03) 58%, transparent 100%);
 }
 
 .home-bg-glow-bottom {
@@ -59,7 +59,7 @@ body.home-page {
   height: 360px;
   left: 14%;
   bottom: -6%;
-  background: radial-gradient(circle, rgba(210, 58, 20, 0.26) 0%, rgba(110, 24, 8, 0.1) 60%, transparent 100%);
+  background: radial-gradient(circle, rgba(198, 40, 40, 0.05) 0%, rgba(247, 247, 248, 0.03) 60%, transparent 100%);
 }
 
 .home-bg-svg {
@@ -67,7 +67,7 @@ body.home-page {
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: 0.92;
+  opacity: 0.9;
 }
 
 .hero-shell {
@@ -85,13 +85,13 @@ body.home-page {
   gap: 8px;
   padding: 5px 12px;
   border-radius: 6px;
-  background: rgba(234, 81, 40, 0.16);
-  border: 1px solid rgba(255, 120, 82, 0.36);
+  background: #fff5f5;
+  border: 1px solid #f5c6c6;
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #ffb49d;
+  color: #c62828;
   margin-bottom: 16px;
 }
 
@@ -102,11 +102,11 @@ body.home-page {
   letter-spacing: -0.02em;
   line-height: 1.24;
   margin-bottom: 14px;
-  color: #ffffff;
+  color: #202124;
 }
 
 .hero-accent {
-  color: #ff623a;
+  color: #c62828;
 }
 
 .hero-subtitle {
@@ -114,11 +114,11 @@ body.home-page {
   margin: 0 auto 24px;
   font-size: 0.98rem;
   line-height: 1.65;
-  color: #d4d4d8;
+  color: #666666;
 }
 
 .hero-subtitle strong {
-  color: #ffffff;
+  color: #202124;
 }
 
 .hero-ctas {
@@ -137,26 +137,26 @@ body.home-page {
   height: 40px;
   padding: 0 20px;
   border-radius: 8px;
-  background: #111827;
+  background: #c62828;
   color: #ffffff;
   font-weight: 600;
   font-size: 0.9rem;
   border: none;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .btn-primary:hover {
-  background: #dc2626;
+  background: #b71c1c;
 }
 
 .hero-ctas .btn-primary {
-  background: #ea5128;
-  box-shadow: 0 6px 20px rgba(234, 81, 40, 0.35);
+  background: #c62828;
+  box-shadow: 0 4px 14px rgba(198, 40, 40, 0.24);
 }
 
 .hero-ctas .btn-primary:hover {
-  background: #ff5f36;
+  background: #b71c1c;
   transform: translateY(-1px);
 }
 
@@ -169,16 +169,17 @@ body.home-page {
   padding: 0 18px;
   border-radius: 8px;
   background: #ffffff;
-  color: #111827;
+  color: #c62828;
   font-weight: 600;
   font-size: 0.9rem;
-  border: 1px solid #d1d5db;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  border: 1px solid #c62828;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .btn-secondary:hover {
-  border-color: #ffffff;
-  background: #f3f4f6;
+  border-color: #b71c1c;
+  color: #b71c1c;
+  background: #fff5f5;
 }
 
 /* Academic Student Spotlight Card */
@@ -188,15 +189,15 @@ body.home-page {
   padding: 28px 30px;
   border-radius: 12px;
   background: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-top: 3px solid #ea5128;
-  color: #111827;
+  border: 1px solid #e5e5e5;
+  border-top: 3px solid #c62828;
+  color: #202124;
   display: grid;
   grid-template-columns: 1.35fr 0.65fr;
   align-items: center;
   gap: 24px;
   text-align: left;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 6px 24px rgba(32, 33, 36, 0.06);
 }
 
 .spotlight-badge {
@@ -205,9 +206,9 @@ body.home-page {
   gap: 7px;
   padding: 4px 11px;
   border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: #fff5f5;
+  border: 1px solid #f5c6c6;
+  color: #c62828;
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -220,14 +221,14 @@ body.home-page {
   font-size: clamp(1.15rem, 1.9vw, 1.5rem);
   font-weight: 700;
   line-height: 1.32;
-  color: #111827;
+  color: #202124;
   margin-bottom: 10px;
 }
 
 .spotlight-sub {
   font-size: 0.92rem;
   line-height: 1.62;
-  color: #4b5563;
+  color: #666666;
   margin-bottom: 16px;
 }
 
@@ -242,9 +243,9 @@ body.home-page {
   font-weight: 600;
   padding: 5px 10px;
   border-radius: 7px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  color: #374151;
+  background: #f7f7f8;
+  border: 1px solid #e5e5e5;
+  color: #202124;
 }
 
 .spotlight-portrait-wrap {
@@ -258,7 +259,7 @@ body.home-page {
   height: 260px;
   object-fit: cover;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
 }
 
 .hero-stats {
@@ -271,9 +272,10 @@ body.home-page {
 
 .hero-stat {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
   border-radius: 10px;
   padding: 16px 14px;
+  box-shadow: 0 2px 8px rgba(32, 33, 36, 0.04);
 }
 
 .hero-stat strong {
@@ -281,12 +283,12 @@ body.home-page {
   font-family: var(--font-jakarta);
   font-size: 1.3rem;
   font-weight: 700;
-  color: #111827;
+  color: #202124;
 }
 
 .hero-stat span {
   font-size: 0.8rem;
-  color: #6b7280;
+  color: #666666;
 }
 
 .home-section {
@@ -302,7 +304,7 @@ body.home-page {
   z-index: 1;
   margin-left: auto;
   margin-right: auto;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 6px 24px rgba(32, 33, 36, 0.06);
 }
 
 .section-head {
@@ -316,45 +318,46 @@ body.home-page {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #dc2626;
+  color: #c62828;
   margin-bottom: 8px;
 }
 
 .home-section > .section-head .section-eyebrow {
-  color: #ff7e5b;
+  color: #c62828;
 }
 
 .section-title {
   font-family: var(--font-jakarta);
   font-size: clamp(1.3rem, 2vw, 1.7rem);
   font-weight: 700;
-  color: #111827;
+  color: #202124;
   margin-bottom: 10px;
 }
 
 .home-section > .section-head .section-title {
-  color: #ffffff;
+  color: #202124;
 }
 
 .section-sub {
   font-size: 0.94rem;
   line-height: 1.62;
-  color: #4b5563;
+  color: #666666;
 }
 
 .home-section > .section-head .section-sub {
-  color: #d4d4d8;
+  color: #666666;
 }
 
 .about-card {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
   border-radius: 12px;
   padding: 28px;
   display: grid;
   grid-template-columns: 1.2fr 1fr;
   gap: 24px;
   align-items: center;
+  box-shadow: 0 2px 10px rgba(32, 33, 36, 0.04);
 }
 
 .about-badges {
@@ -366,20 +369,20 @@ body.home-page {
 .about-badge-tile {
   padding: 14px;
   border-radius: 10px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
+  background: #f7f7f8;
+  border: 1px solid #e5e5e5;
 }
 
 .about-badge-tile strong {
   display: block;
   font-size: 0.9rem;
-  color: #111827;
+  color: #202124;
   margin-bottom: 2px;
 }
 
 .about-badge-tile span {
   font-size: 0.8rem;
-  color: #4b5563;
+  color: #666666;
   line-height: 1.45;
 }
 
@@ -396,9 +399,9 @@ body.home-page {
   height: 36px;
   padding: 0 15px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e5e7eb;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  color: #202124;
   font-weight: 600;
   font-size: 0.85rem;
   cursor: pointer;
@@ -406,26 +409,27 @@ body.home-page {
 }
 
 .track-tab:hover {
-  border-color: rgba(255, 112, 74, 0.5);
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  border-color: #c62828;
+  background: #fff5f5;
+  color: #c62828;
 }
 
 .track-tab.active {
-  background: #ea5128;
-  border-color: #ea5128;
+  background: #c62828;
+  border-color: #c62828;
   color: #ffffff;
 }
 
 .tracks-panel {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
   border-radius: 12px;
   padding: 24px;
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
   gap: 24px;
   align-items: start;
+  box-shadow: 0 2px 10px rgba(32, 33, 36, 0.04);
 }
 
 .track-topics {
@@ -437,11 +441,11 @@ body.home-page {
 .track-topic-item {
   padding: 10px 12px;
   border-radius: 8px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
+  background: #f7f7f8;
+  border: 1px solid #e5e5e5;
   font-size: 0.84rem;
   font-weight: 500;
-  color: #1f2937;
+  color: #202124;
 }
 
 /* Demand bar chart section */
@@ -453,9 +457,10 @@ body.home-page {
 
 .demand-card {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
   border-radius: 12px;
   padding: 24px;
+  box-shadow: 0 2px 10px rgba(32, 33, 36, 0.04);
 }
 
 .bars-wrap {
@@ -464,7 +469,7 @@ body.home-page {
   align-items: flex-end;
   gap: 14px;
   padding-top: 20px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e5e5;
   margin-bottom: 14px;
 }
 
@@ -482,7 +487,7 @@ body.home-page {
   width: 100%;
   max-width: 48px;
   border-radius: 5px 5px 0 0;
-  background: #1f2937;
+  background: #202124;
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -494,13 +499,13 @@ body.home-page {
 }
 
 .bar-col:last-child .bar-fill {
-  background: #dc2626;
+  background: #c62828;
 }
 
 .bar-year {
   font-size: 0.78rem;
   font-weight: 600;
-  color: #4b5563;
+  color: #666666;
 }
 
 /* Phases + features */
@@ -518,42 +523,43 @@ body.home-page {
 
 .info-card {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
   border-radius: 12px;
   padding: 22px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 a.info-card:hover {
-  border-color: #9ca3af;
+  border-color: #c62828;
+  box-shadow: 0 4px 14px rgba(198, 40, 40, 0.08);
 }
 
 .info-card h3 {
   font-family: var(--font-jakarta);
   font-size: 0.98rem;
   font-weight: 700;
-  color: #111827;
+  color: #202124;
 }
 
 .info-card p {
   font-size: 0.87rem;
-  color: #4b5563;
+  color: #666666;
   line-height: 1.58;
 }
 
 /* FAQ Accordion */
 .faq-wrap {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e5e5e5;
   border-radius: 12px;
   padding: 8px 20px;
 }
 
 .faq-item {
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e5e5;
 }
 
 .faq-item:last-child {
@@ -572,14 +578,14 @@ a.info-card:hover {
   gap: 12px;
   font-weight: 600;
   font-size: 0.94rem;
-  color: #111827;
+  color: #202124;
   cursor: pointer;
 }
 
 .faq-ans {
   padding-bottom: 16px;
   font-size: 0.89rem;
-  color: #4b5563;
+  color: #666666;
   line-height: 1.62;
 }
 

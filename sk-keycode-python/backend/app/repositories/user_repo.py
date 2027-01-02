@@ -915,7 +915,12 @@ def load_users_related_batch(
 def ensure_course_seeded(course: Dict[str, Any], conn: Optional[Connection] = None) -> str:
     with transaction(conn) as tx:
         slug = str(course["slug"]).lower().strip()
-        existing = query_one("SELECT id FROM courses WHERE slug = %s LIMIT 1", (slug,), conn=tx)
+        title = str(course.get("title") or "").strip()
+        existing = query_one(
+            "SELECT id FROM courses WHERE slug = %s OR LOWER(TRIM(title)) = LOWER(TRIM(%s)) LIMIT 1",
+            (slug, title),
+            conn=tx,
+        )
         if existing:
             return existing["id"]
 

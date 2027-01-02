@@ -21,11 +21,12 @@ for candidate in (
 from app import create_app
 from app.blueprints.auth_bp import seed_default_accounts_if_empty
 from app.db import get_connection_status, ping_db
+from app.utils.student_helpers import backfill_missing_registration_ids
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="SK KeyCode Flask backend management tool")
-    parser.add_argument("command", choices=("routes", "check-db", "bootstrap"))
+    parser.add_argument("command", choices=("routes", "check-db", "bootstrap", "backfill-registration-ids"))
     args = parser.parse_args()
 
     app = create_app()
@@ -46,6 +47,11 @@ def main() -> int:
 
         if args.command == "bootstrap":
             result = seed_default_accounts_if_empty()
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == "backfill-registration-ids":
+            result = backfill_missing_registration_ids()
             print(json.dumps(result, indent=2))
             return 0
     return 1

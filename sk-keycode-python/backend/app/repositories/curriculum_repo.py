@@ -107,8 +107,14 @@ def map_assignment_row(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]
     }
 
 
-def list_courses(conn: Optional[Connection] = None) -> List[Dict[str, Any]]:
-    course_rows = query_all("SELECT * FROM courses ORDER BY sort_order ASC, created_at ASC", conn=conn)
+def list_courses(
+    published_only: bool = False, conn: Optional[Connection] = None
+) -> List[Dict[str, Any]]:
+    where_sql = "WHERE is_published = 1 " if published_only else ""
+    course_rows = query_all(
+        f"SELECT * FROM courses {where_sql}ORDER BY sort_order ASC, created_at ASC",
+        conn=conn,
+    )
     if not course_rows:
         return []
     batch_rows = query_all(
@@ -134,6 +140,7 @@ def create_course(
     duration: str = "12 Weeks",
     batch_timings: Optional[List[str]] = None,
     order: int = 10,
+    is_published: bool = True,
     conn: Optional[Connection] = None,
 ) -> Optional[Dict[str, Any]]:
     with transaction(conn) as tx:
@@ -141,7 +148,7 @@ def create_course(
         clean_slug = str(slug).lower().strip()
         execute(
             """INSERT INTO courses (id, slug, title, category, description, level, duration, is_published, sort_order)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s)""",
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 cid,
                 clean_slug,
@@ -150,6 +157,7 @@ def create_course(
                 str(description or ""),
                 str(level or "Beginner to Pro"),
                 str(duration or "12 Weeks"),
+                1 if is_published else 0,
                 int(order or 10),
             ),
             conn=tx,

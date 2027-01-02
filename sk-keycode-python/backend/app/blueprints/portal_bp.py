@@ -10,12 +10,22 @@ from flask import Blueprint, current_app, g, jsonify, request
 from ..db import is_duplicate_entry_error, transaction
 from ..repositories import (
     activity_repo,
+    contact_enquiry_repo,
+    curriculum_repo,
     dashboard_repo,
     notification_repo,
     portfolio_repo,
+    progress_repo,
     session_repo,
     submission_repo,
     user_repo,
+)
+from ..utils.dashboard_helpers import (
+    build_achievements_summary,
+    build_course_progress,
+    build_recent_activities,
+    enrich_assignments_for_student,
+    resolve_student_identity,
 )
 from ..utils.auth_middleware import (
     authenticate_token,
@@ -38,6 +48,7 @@ from ..utils.student_helpers import (
     build_composed_user,
     ensure_companion_docs,
     generate_next_official_student_id,
+    generate_next_registration_id,
     load_full_user_by_id,
 )
 from .auth_bp import normalize_phone, split_name_parts, validate_register_payload
@@ -289,6 +300,120 @@ def get_student_portfolio(student_id: str):
         ), 403
 
     return jsonify({"portfolio": load_full_user_by_id(user["id"])})
+
+
+@portal_bp.get("/api/portfolio/<student_id>/dashboard")
+@authenticate_token
+def get_student_dashboard(student_id: str):
+    from .progress_bp import _ensure_challenge_certificate_if_eligible, _format_progress_response
+
+    key = student_id.strip()
+    user = user_repo.find_by_id(key) if is_valid_record_id(key) else None
+    if not user:
+        user = user_repo.find_by_any_student_id(key)
+    if not user:
+        return jsonify({"error": "Student account not found"}), 404
+
+    req_user = g.current_user
+    if not (
+        is_owner_or_admin(req_user, user["id"])
+        or is_owner_or_admin(req_user, user.get("studentId"))
+        or is_owner_or_admin(req_user, user.get("registrationId"))
+        or is_owner_or_admin(req_user, user.get("officialStudentId"))
+    ):
+        return jsonify(
+            {"error": "Access denied: Student dashboard is private to its owner or SK Classes Admin."}
+        ), 403
+
+    full_user = load_full_user_by_id(user["id"])
+    if not full_user:
+        return jsonify({"error": "Failed to load student profile"}), 404
+
+    enquiry_doc = contact_enquiry_repo.find_latest_enquiry_for_user(user["id"], user.get("email"))
+    identity = resolve_student_identity(user, full_user, enquiry_doc)
+
+    prog_bundle = progress_repo.load_progress_bundle(user["id"]) or {
+        "userId": user["id"],
+        "streakDays": 1,
+        "lastActiveDate": progress_repo.today_str(),
+        "totalSolved": 0,
+        "totalNotesRead": 0,
+        "xp": 0,
+        "completedLessons": [],
+        "solvedProblems": [],
+        "activities": [],
+    }
+    cert_state = _ensure_challenge_certificate_if_eligible(user["id"], prog_bundle)
+    formatted_progress = _format_progress_response(prog_bundle, cert_state["certificate"])
+
+    subjects_summary = curriculum_repo.list_subjects_with_topics_summary()
+    course_progress = build_course_progress(
+        full_user, subjects_summary, formatted_progress.get("completedTopics") or []
+    )
+
+    raw_assignments = curriculum_repo.list_assignments(include_all=False)
+    latest_subs = submission_repo.find_latest_submissions_by_user_grouped(user["id"])
+    assignments = enrich_assignments_for_student(raw_assignments, latest_subs)
+
+    certs_list = full_user.get("certificates") or []
+    sk_cert = next(
+        (c for c in certs_list if str(c.get("certificateUuid") or "").startswith("SKC-CERT-")),
+        None,
+    ) or cert_state.get("certificate")
+
+    recent_activities = build_recent_activities(
+        user,
+        formatted_progress.get("activities") or [],
+        assignments,
+        certs_list,
+        streak_days=int((formatted_progress.get("stats") or {}).get("streakDays") or 1),
+    )
+
+    solved_count = max(
+        int((formatted_progress.get("stats") or {}).get("totalSolved") or 0),
+        int(cert_state.get("solvedCount") or 0),
+    )
+    completed_lessons_count = len(formatted_progress.get("completedTopics") or [])
+    submitted_assignments_count = sum(1 for a in assignments if a.get("mySubmission"))
+
+    achievements = build_achievements_summary(
+        formatted_progress.get("stats") or {},
+        solved_count=solved_count,
+        completed_lessons_count=completed_lessons_count,
+        submitted_assignments_count=submitted_assignments_count,
+        projects_count=len(full_user.get("projects") or []),
+        unlocked_cert=sk_cert,
+    )
+
+    scope = (
+        build_notification_filter_for_user(req_user)
+        if req_user.get("userId") == user["id"]
+        else build_notification_filter_for_user(
+            {
+                "userId": user["id"],
+                "email": user.get("email"),
+                "role": user.get("role") or "STUDENT",
+                "isOfficialStudent": bool(user.get("isOfficialStudent")),
+            }
+        )
+    )
+    notif_docs = notification_repo.find_visible_notifications_for_user(scope, limit=30)
+    notifications = [serialize_notification(doc) for doc in notif_docs]
+    unread_count = notification_repo.count_unread_for_user(scope)
+
+    return jsonify(
+        {
+            "portfolio": full_user,
+            "identity": identity,
+            "progress": formatted_progress,
+            "courseProgress": course_progress,
+            "announcements": notifications,
+            "unreadCount": unread_count,
+            "assignments": assignments,
+            "recentActivities": recent_activities,
+            "achievements": achievements,
+        }
+    )
 
 
 @portal_bp.get("/api/notifications")
@@ -566,7 +691,52 @@ def admin_activities():
     return jsonify({"activities": activity_repo.list_recent_activities(limit=limit)})
 
 
-def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
+def _resolve_valid_course(raw_course: Any, *, required: bool = True) -> Tuple[Optional[str], Optional[str]]:
+    cleaned = str(raw_course or "").strip()
+    if not cleaned:
+        if required:
+            return None, "Please select a published course from the catalog."
+        return None, None
+
+    catalog = curriculum_repo.list_courses()
+    if not catalog:
+        return None, "No published courses are available in the catalog. Please create and publish a course first."
+
+    lowered = cleaned.lower()
+    published_courses = [c for c in catalog if bool(c.get("isPublished"))]
+    for course_doc in published_courses:
+        title = str(course_doc.get("title") or "").strip()
+        slug = str(course_doc.get("slug") or "").strip().lower()
+        if title and (title.lower() == lowered or (slug and slug == lowered)):
+            return title, None
+
+    for course_doc in catalog:
+        if bool(course_doc.get("isPublished")):
+            continue
+        title = str(course_doc.get("title") or "").strip()
+        slug = str(course_doc.get("slug") or "").strip().lower()
+        if (title and title.lower() == lowered) or (slug and slug == lowered):
+            label = title or slug or cleaned
+            return None, f"Selected course '{label}' is currently unpublished and cannot be assigned."
+
+    if not published_courses:
+        return None, "No published courses are available in the catalog. Please publish a course first."
+
+    return None, "Selected course was not found in the active published SK Classes courses catalog."
+
+
+def _promote_existing_registration(
+    existing: Dict[str, Any], d: Dict[str, Any], *, chosen_course: Optional[str] = None
+):
+    if existing.get("isOfficialStudent") or existing.get("officialStudentId"):
+        return jsonify({"error": "This user is already registered as an official student."}), 409
+
+    final_course, course_err = _resolve_valid_course(
+        chosen_course if chosen_course is not None else d.get("course"), required=True
+    )
+    if course_err or not final_course:
+        return jsonify({"error": course_err or "Please select a published course from the catalog."}), 400
+
     raw_phone = str(d.get("phone") or "").strip()
     norm_phone = normalize_phone(raw_phone)
     if raw_phone and (not norm_phone or not (10 <= len(norm_phone) <= 15)):
@@ -574,23 +744,25 @@ def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
     if norm_phone and user_repo.exists_phone(norm_phone, exclude_user_id=existing["id"]):
         return jsonify({"error": "Another student account already uses this mobile number"}), 409
 
-    chosen_course = d.get("course") or "Full Stack"
     batch_timing = d.get("batchTiming") or "Evening"
     app_id_clean = str(d.get("applicationId") or "").strip().upper() or None
-    first_name, middle_name, last_name = split_name_parts(d["name"], d)
+    target_name = str(d.get("name") or existing["name"]).strip() or existing["name"]
+    first_name, middle_name, last_name = split_name_parts(target_name, d)
 
     for attempt in range(5):
         try:
             with transaction() as conn:
+                reg_id = existing.get("registrationId") or generate_next_registration_id(conn=conn)
                 official_id = generate_next_official_student_id(conn=conn)
                 updated_user = user_repo.update_user_by_id(
                     existing["id"],
                     {
+                        "registrationId": reg_id,
                         "officialStudentId": official_id,
                         "studentId": official_id,
                         "isOfficialStudent": True,
                         "officialRegisteredAt": utc_now_naive(),
-                        "name": d["name"],
+                        "name": target_name,
                         "firstName": existing.get("firstName") or first_name,
                         "middleName": existing.get("middleName") or middle_name,
                         "lastName": existing.get("lastName") or last_name,
@@ -600,9 +772,10 @@ def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
                 ensure_companion_docs(
                     updated_user,
                     {
+                        "registrationId": reg_id,
                         "officialStudentId": official_id,
                         "applicationId": app_id_clean,
-                        "course": chosen_course,
+                        "course": final_course,
                         "batchTiming": batch_timing,
                         "city": d.get("city") or None,
                         "phone": norm_phone,
@@ -611,8 +784,9 @@ def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
                 )
                 prof_upd: Dict[str, Any] = {
                     "studentId": official_id,
+                    "registrationId": reg_id,
                     "officialStudentId": official_id,
-                    "course": chosen_course,
+                    "course": final_course,
                     "batchTiming": batch_timing,
                 }
                 if app_id_clean:
@@ -649,12 +823,13 @@ def _promote_existing_registration(existing: Dict[str, Any], d: Dict[str, Any]):
                     title=f"Official SK Classes Student ID Assigned ({official_id})",
                     message=(
                         f"Welcome {updated_user['name']}! You have been officially registered by SK Classes Admin for "
-                        f"{chosen_course} ({batch_timing} Batch). Your Official Student ID is {official_id}."
+                        f"{final_course} ({batch_timing} Batch). Your Student ID is {official_id}."
                     ),
                     priority="IMPORTANT",
                     metadata={
                         "officialStudentId": official_id,
-                        "course": chosen_course,
+                        "registrationId": reg_id,
+                        "course": final_course,
                         "batchTiming": batch_timing,
                     },
                     created_by=g.current_user["userId"],
@@ -695,17 +870,34 @@ def handle_admin_students():
         return jsonify({"students": composed})
 
     body = request.get_json(silent=True) or {}
+    target_user_id = str(body.get("userId") or "").strip()
+    if target_user_id:
+        existing = user_repo.find_by_id(target_user_id)
+        if not existing:
+            return jsonify({"error": "Selected registered user not found."}), 404
+        if existing["role"] == "ADMIN":
+            return jsonify({"error": "Administrator accounts cannot be registered as students."}), 403
+        if existing.get("isOfficialStudent") or existing.get("officialStudentId"):
+            return jsonify({"error": "This user is already registered as an official student."}), 409
+        valid_course, course_err = _resolve_valid_course(body.get("course"), required=True)
+        if course_err or not valid_course:
+            return jsonify({"error": course_err or "Please select a valid course."}), 400
+        return _promote_existing_registration(existing, body, chosen_course=valid_course)
+
     d, err_msg = validate_register_payload(body, require_public_fields=False)
     if err_msg or not d:
         return jsonify({"error": err_msg or "Invalid student data"}), 400
 
     existing = user_repo.find_by_email(d["email"])
     if existing:
-        if existing["role"] == "ADMIN" or existing.get("isOfficialStudent"):
+        if existing["role"] == "ADMIN" or existing.get("isOfficialStudent") or existing.get("officialStudentId"):
             return jsonify(
                 {"error": "An official student or admin account with this email already exists"}
             ), 409
-        return _promote_existing_registration(existing, d)
+        valid_course, course_err = _resolve_valid_course(d.get("course"), required=True)
+        if course_err or not valid_course:
+            return jsonify({"error": course_err or "Please select a valid course."}), 400
+        return _promote_existing_registration(existing, d, chosen_course=valid_course)
 
     raw_phone = str(d.get("phone") or "").strip()
     norm_phone = normalize_phone(raw_phone)
@@ -714,7 +906,9 @@ def handle_admin_students():
     if norm_phone and user_repo.exists_phone(norm_phone):
         return jsonify({"error": "An account with this mobile number already exists"}), 409
 
-    chosen_course = d.get("course") or "Full Stack"
+    chosen_course, course_err = _resolve_valid_course(d.get("course"), required=True)
+    if course_err or not chosen_course:
+        return jsonify({"error": course_err or "Please select a valid course."}), 400
     batch_timing = d.get("batchTiming") or "Evening"
     app_id_clean = str(d.get("applicationId") or "").strip().upper() or None
     first_name, middle_name, last_name = split_name_parts(d["name"], d)
@@ -724,12 +918,13 @@ def handle_admin_students():
     for attempt in range(5):
         try:
             with transaction() as conn:
+                reg_id = generate_next_registration_id(conn=conn)
                 official_id = generate_next_official_student_id(conn=conn)
                 row = user_repo.create_user(
                     {
                         "studentId": official_id,
                         "officialStudentId": official_id,
-                        "registrationId": None,
+                        "registrationId": reg_id,
                         "isSelfRegistered": False,
                         "isOfficialStudent": True,
                         "officialRegisteredAt": utc_now_naive(),
@@ -747,6 +942,7 @@ def handle_admin_students():
                 ensure_companion_docs(
                     row,
                     {
+                        "registrationId": reg_id,
                         "officialStudentId": row["officialStudentId"],
                         "firstName": first_name,
                         "middleName": middle_name,
@@ -874,15 +1070,12 @@ def admin_update_student(student_id: str):
             {"error": "Administrator accounts are locked against student profile edits."}
         ), 403
 
-    ensure_companion_docs(user_doc)
     prev_name, prev_email, prev_status, prev_role = (
         user_doc["name"],
         user_doc["email"],
         user_doc["status"],
         user_doc["role"],
     )
-    existing_profile = user_repo.find_profile_by_user_id(user_doc["id"])
-    existing_portfolio = user_repo.get_portfolio_by_user_id(user_doc["id"])
 
     user_updates: Dict[str, Any] = {}
     if "name" in b:
@@ -925,7 +1118,15 @@ def admin_update_student(student_id: str):
         norm_wa = normalize_phone(b["whatsapp"])
         profile_updates["whatsapp"] = norm_wa or (str(b["whatsapp"]).strip() if b["whatsapp"] else None)
     if "course" in b:
-        profile_updates["course"] = str(b["course"])
+        raw_c = str(b.get("course") or "").strip()
+        is_official_stu = bool(user_doc.get("isOfficialStudent") or user_doc.get("officialStudentId"))
+        if not raw_c and not is_official_stu:
+            profile_updates["course"] = None
+        else:
+            valid_c, course_err = _resolve_valid_course(raw_c, required=True)
+            if course_err or not valid_c:
+                return jsonify({"error": course_err or "Please select a valid course."}), 400
+            profile_updates["course"] = valid_c
     if "batchTiming" in b:
         profile_updates["batchTiming"] = str(b["batchTiming"])
 
@@ -952,6 +1153,10 @@ def admin_update_student(student_id: str):
     for fld in ("phone", "whatsapp", "city", "state", "githubUrl", "linkedinUrl", "websiteUrl"):
         if fld in b:
             portfolio_updates[fld] = str(b[fld]).strip() if b[fld] else ""
+
+    ensure_companion_docs(user_doc)
+    existing_profile = user_repo.find_profile_by_user_id(user_doc["id"])
+    existing_portfolio = user_repo.get_portfolio_by_user_id(user_doc["id"])
 
     with transaction() as conn:
         updated_user = user_repo.update_user_by_id(user_doc["id"], user_updates, conn=conn)

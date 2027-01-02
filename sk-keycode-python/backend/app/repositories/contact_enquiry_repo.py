@@ -455,3 +455,50 @@ def sync_enquiry_status_tx(
             "nextStatus": next_status,
             "changed": changed,
         }
+
+
+def find_latest_enquiry_for_user(
+    user_id: Optional[str],
+    email: Optional[str],
+    conn: Optional[Connection] = None,
+) -> Optional[Dict[str, Any]]:
+    """Return the newest contact/course enquiry associated with the user ID or email, if any."""
+    uid = to_id_str(user_id)
+    clean_email = empty_to_null(email)
+    norm_email = clean_email.lower() if clean_email else None
+
+    if uid and norm_email:
+        row = query_one(
+            """SELECT e.*
+               FROM enquiries e
+               LEFT JOIN contact_messages cm ON cm.id = e.legacy_contact_message_id
+               WHERE cm.user_id = %s OR LOWER(e.email) = %s
+               ORDER BY e.created_at DESC
+               LIMIT 1""",
+            (uid, norm_email),
+            conn=conn,
+        )
+    elif uid:
+        row = query_one(
+            """SELECT e.*
+               FROM enquiries e
+               INNER JOIN contact_messages cm ON cm.id = e.legacy_contact_message_id
+               WHERE cm.user_id = %s
+               ORDER BY e.created_at DESC
+               LIMIT 1""",
+            (uid,),
+            conn=conn,
+        )
+    elif norm_email:
+        row = query_one(
+            "SELECT * FROM enquiries WHERE LOWER(email) = %s ORDER BY created_at DESC LIMIT 1",
+            (norm_email,),
+            conn=conn,
+        )
+    else:
+        return None
+
+    if not row:
+        return None
+    h_map = _load_history_map_for_enquiries([row["id"]], conn=conn)
+    return map_enquiry_row(row, h_map.get(row["id"], []))

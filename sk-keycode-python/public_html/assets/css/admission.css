@@ -17,9 +17,9 @@
   gap: 6px;
   padding: 5px 12px;
   border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: #fff5f5;
+  border: 1px solid #f5c6c6;
+  color: #c62828;
   font-size: 0.78rem;
   font-weight: 700;
   margin-bottom: 10px;
@@ -53,9 +53,9 @@
 }
 
 .adm-step.active {
-  border-color: #111827;
-  background: #f3f4f6;
-  color: #111827;
+  border-color: #c62828;
+  background: #fff5f5;
+  color: #c62828;
 }
 
 .adm-step.done {
@@ -85,7 +85,7 @@
 
 .adm-progress-fill {
   height: 100%;
-  background: #dc2626;
+  background: #c62828;
   transition: width 0.25s ease;
 }
 
@@ -168,11 +168,17 @@
 .adm-btn-secondary {
   padding: 10px 16px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--text-primary);
+  border: 1px solid #c62828;
+  background: #ffffff;
+  color: #c62828;
   font-weight: 600;
   cursor: pointer;
+}
+
+.adm-btn-secondary:hover:not(:disabled) {
+  background: #fff5f5;
+  border-color: #b71c1c;
+  color: #b71c1c;
 }
 
 /* Success Page */
@@ -202,8 +208,8 @@
   gap: 4px;
   padding: 14px 28px;
   border-radius: 10px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: #fff5f5;
+  border: 1px solid #f5c6c6;
   margin: 12px auto 18px;
 }
 
@@ -211,7 +217,7 @@
   font-family: var(--font-mono);
   font-size: clamp(1.2rem, 2.2vw, 1.55rem);
   font-weight: 700;
-  color: #b91c1c;
+  color: #c62828;
 }
 
 .success-bilingual {

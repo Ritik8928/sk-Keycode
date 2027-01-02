@@ -262,7 +262,7 @@
           '</div>' +
           '<div style="display:flex;gap:6px;flex-shrink:0">' +
             '<button type="button" class="lab-save-btn" style="padding:5px 9px;font-size:0.76rem" data-snip-load="' + e(s.id) + '">Load</button>' +
-            '<button type="button" class="lab-save-btn" style="padding:5px 9px;font-size:0.76rem;color:#dc2626" data-snip-del="' + e(s.id) + '">Del</button>' +
+            '<button type="button" class="lab-save-btn" style="padding:5px 9px;font-size:0.76rem;color:#c62828" data-snip-del="' + e(s.id) + '">Del</button>' +
           '</div>' +
         '</div>'
       );

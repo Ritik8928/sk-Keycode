@@ -67,14 +67,14 @@
 }
 
 .lrn-cat-btn.active {
-  border-color: #111827;
-  background: #f3f4f6;
-  color: #111827;
+  border-color: #c62828;
+  background: #c62828;
+  color: #ffffff;
 }
 
 .lrn-search-results {
   background: var(--bg-surface);
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 16px 20px;
   margin-bottom: 24px;
@@ -123,9 +123,9 @@
 .lrn-badge {
   padding: 3px 9px;
   border-radius: 999px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  color: #374151;
+  background: #f7f7f8;
+  border: 1px solid #e5e5e5;
+  color: #202124;
   font-size: 0.74rem;
   font-weight: 700;
 }
@@ -180,9 +180,9 @@
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  color: #111827;
+  background: #fff5f5;
+  border: 1px solid #f5c6c6;
+  color: #c62828;
   display: grid;
   place-items: center;
   font-weight: 700;
@@ -220,8 +220,8 @@
 }
 
 .topic-side-link.active {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: #fff5f5;
+  color: #c62828;
   font-weight: 600;
 }
 
@@ -262,8 +262,8 @@
 }
 
 .topic-markdown code {
-  background: #f3f4f6;
-  color: #111827;
+  background: #f7f7f8;
+  color: #202124;
   padding: 2px 6px;
   border-radius: 5px;
   font-family: var(--font-mono);
@@ -346,8 +346,8 @@
 }
 
 .asg-card.highlighted {
-  border-color: #dc2626;
-  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+  border-color: #c62828;
+  box-shadow: 0 0 0 3px rgba(198, 40, 40, 0.12);
 }
 
 @media (max-width: 1080px) {

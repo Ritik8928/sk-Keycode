@@ -28,6 +28,7 @@ backups/
 *.sqlite-journal
 *.db
 mysql-*.sql
+sk-keycode-python/deployment/mysql-migration/*.sql
 !sk-keycode-python/database/migrations/*.sql
 
 # Logs & OS files

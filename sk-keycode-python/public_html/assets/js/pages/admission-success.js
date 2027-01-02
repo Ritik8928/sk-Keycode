@@ -31,7 +31,7 @@
     if (!record) {
       idEl.textContent = appId || 'NOT FOUND';
       previewMount.innerHTML =
-        '<div style="padding:20px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:0.9rem">' +
+        '<div style="padding:20px;border-radius:12px;background:#fff5f5;border:1px solid #f5c6c6;color:#c62828;font-size:0.9rem">' +
           'Admission receipt details could not be loaded. Please check your Application ID or submit a new admission form.' +
         '</div>';
       return;

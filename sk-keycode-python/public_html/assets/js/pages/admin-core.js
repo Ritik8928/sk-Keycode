@@ -22,6 +22,8 @@
     regSearch: '',
     regStatus: '',
     stuSearch: '',
+    nsUserSearch: '',
+    nsSelectedUserId: '',
     enqTab: 'admissions',
     pageSize: 10,
     pages: {
@@ -128,9 +130,9 @@
           data: {
             labels: monthlyData.map(function (m) { return m.label || m.month; }),
             datasets: [
-              { label: 'Registrations', data: monthlyData.map(function (m) { return Number(m.registrations || 0); }), backgroundColor: '#111827' },
-              { label: 'Official Students', data: monthlyData.map(function (m) { return Number(m.officialStudents || 0); }), backgroundColor: '#4b5563' },
-              { label: 'Enquiries & Join Us', data: monthlyData.map(function (m) { return Number(m.enquiries || 0); }), backgroundColor: '#dc2626' },
+              { label: 'Registrations', data: monthlyData.map(function (m) { return Number(m.registrations || 0); }), backgroundColor: '#202124' },
+              { label: 'Official Students', data: monthlyData.map(function (m) { return Number(m.officialStudents || 0); }), backgroundColor: '#666666' },
+              { label: 'Enquiries & Join Us', data: monthlyData.map(function (m) { return Number(m.enquiries || 0); }), backgroundColor: '#c62828' },
             ],
           },
           options: {

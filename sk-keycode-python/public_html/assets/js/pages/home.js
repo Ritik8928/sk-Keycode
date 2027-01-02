@@ -134,7 +134,7 @@
         '<div class="faq-item">' +
           '<button type="button" class="faq-btn" data-faq="' + idx + '">' +
             '<span>' + e(item.q) + '</span>' +
-            '<span style="color:#dc2626;font-size:1.1rem">' + (isOpen ? '&minus;' : '+') + '</span>' +
+            '<span style="color:#c62828;font-size:1.1rem">' + (isOpen ? '&minus;' : '+') + '</span>' +
           '</button>' +
           (isOpen ? '<div class="faq-ans">' + e(item.a) + '</div>' : '') +
         '</div>'

@@ -300,8 +300,9 @@ def seed_default_accounts_if_empty() -> Dict[str, Any]:
     with transaction() as conn:
         aarav = user_repo.create_user(
             {
-                "studentId": "SKS-0001-2026",
-                "officialStudentId": "SKS-0001-2026",
+                "studentId": "SKS-000-001",
+                "registrationId": "SK-00-001",
+                "officialStudentId": "SKS-000-001",
                 "isSelfRegistered": False,
                 "isOfficialStudent": True,
                 "officialRegisteredAt": utc_now_naive(),
@@ -319,7 +320,8 @@ def seed_default_accounts_if_empty() -> Dict[str, Any]:
             aarav,
             {
                 "applicationId": "APP00001",
-                "officialStudentId": "SKS-0001-2026",
+                "registrationId": "SK-00-001",
+                "officialStudentId": "SKS-000-001",
                 "firstName": "Aarav",
                 "lastName": "Sharma",
                 "fatherName": "Rajesh Sharma",
@@ -332,7 +334,7 @@ def seed_default_accounts_if_empty() -> Dict[str, Any]:
                 "city": "Pune",
                 "state": "Maharashtra",
                 "pincode": "411005",
-                "course": "Full Stack",
+                "course": "Full Stack Web Development",
                 "batchTiming": "Evening",
                 "education": "Graduate",
                 "source": "Google",
@@ -348,8 +350,9 @@ def seed_default_accounts_if_empty() -> Dict[str, Any]:
 
         riya = user_repo.create_user(
             {
-                "studentId": "SKS-0002-2026",
-                "officialStudentId": "SKS-0002-2026",
+                "studentId": "SKS-000-002",
+                "registrationId": "SK-00-002",
+                "officialStudentId": "SKS-000-002",
                 "isSelfRegistered": False,
                 "isOfficialStudent": True,
                 "officialRegisteredAt": utc_now_naive(),
@@ -367,7 +370,8 @@ def seed_default_accounts_if_empty() -> Dict[str, Any]:
             riya,
             {
                 "applicationId": "APP00002",
-                "officialStudentId": "SKS-0002-2026",
+                "registrationId": "SK-00-002",
+                "officialStudentId": "SKS-000-002",
                 "firstName": "Riya",
                 "lastName": "Verma",
                 "fatherName": "Suresh Verma",
@@ -457,8 +461,8 @@ def _create_registered_student_account(d: Dict[str, Any]) -> Dict[str, Any]:
                         "city": d.get("city"),
                         "state": d.get("state"),
                         "pincode": d.get("pincode"),
-                        "course": d.get("course"),
-                        "batchTiming": d.get("batchTiming"),
+                        "course": None,
+                        "batchTiming": None,
                         "education": d.get("education"),
                         "source": d.get("source"),
                         "admissionMessage": d.get("admissionMessage"),
@@ -851,6 +855,66 @@ def reset_password():
     return jsonify({"reset": True, "message": "Password updated successfully. You can now sign in."})
 
 
+@auth_bp.post("/api/auth/change-password")
+@authenticate_token
+def student_change_password():
+    body = request.get_json(silent=True) or {}
+    current_pw = str(body.get("currentPassword") or "")
+    new_pw = str(body.get("newPassword") or "")
+    confirm_pw = str(body.get("confirmPassword") or "")
+
+    if not current_pw or not new_pw or not confirm_pw:
+        return jsonify({"error": "Current password, new password, and confirmation are required"}), 400
+    if new_pw != confirm_pw:
+        return jsonify({"error": "New password and confirm password do not match"}), 400
+    if new_pw == current_pw:
+        return jsonify({"error": "New password must be different from your current password"}), 400
+
+    user = user_repo.find_by_id(g.current_user["userId"])
+    if not user:
+        return jsonify({"error": "User account not found"}), 404
+    if user.get("status") != "ACTIVE":
+        return jsonify({"error": "Account is not active"}), 403
+    if user.get("hasPassword") is False:
+        return jsonify(
+            {"error": "No local password is set on this account yet. Use Set Password to configure one."}
+        ), 400
+
+    if user.get("role") == "ADMIN":
+        pw_err = validate_strong_admin_password(new_pw)
+        if pw_err:
+            return jsonify({"error": pw_err}), 400
+    elif not (6 <= len(new_pw) <= 128):
+        return jsonify({"error": "New password must be between 6 and 128 characters."}), 400
+
+    if not verify_password(current_pw, user["passwordHash"]):
+        return jsonify({"error": "Current password is incorrect"}), 401
+
+    new_hash = hash_password(new_pw)
+    next_provider = "both" if user.get("authProvider") == "google" else (user.get("authProvider") or "local")
+    with transaction() as conn:
+        user_repo.update_user_by_id(
+            user["id"],
+            {
+                "passwordHash": new_hash,
+                "hasPassword": True,
+                "authProvider": next_provider,
+                "passwordChangedAt": utc_now_naive(),
+            },
+            conn=conn,
+        )
+        session_repo.revoke_active_sessions_for_user(
+            user["id"], except_jti=g.current_user.get("jti"), conn=conn
+        )
+
+    return jsonify(
+        {
+            "updated": True,
+            "message": "Password updated successfully. Other active sessions have been signed out.",
+        }
+    ), 200
+
+
 @auth_bp.post("/api/auth/admin/change-password")
 @authenticate_token
 @require_admin
@@ -1157,8 +1221,8 @@ def _upsert_google_authenticated_user(
                         "middleName": middle_name,
                         "lastName": last_name,
                         "profilePhoto": picture or "",
-                        "course": course or None,
-                        "batchTiming": batch_timing or None,
+                        "course": None,
+                        "batchTiming": None,
                         "city": city or None,
                         "source": "Google Authentication",
                         "headline": "",

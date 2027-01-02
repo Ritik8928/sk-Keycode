@@ -40,8 +40,8 @@
       '<p class="auth-subtitle">Create a password for your SK KeyCode account so you can log in with email, Student ID, or Google.</p>' +
       '<div class="auth-verified-pill">' +
         '<span style="color:#16a34a;font-weight:800">&#10003;</span>' +
-        '<div><div style="font-size:0.86rem;font-weight:700;color:#0f172a">' + e(user.name) + '</div>' +
-        '<div style="font-size:0.76rem;color:#475569">' + e(user.email) + ' &bull; ' + e(user.studentId) + '</div></div>' +
+        '<div><div style="font-size:0.86rem;font-weight:700;color:#202124">' + e(user.name) + '</div>' +
+        '<div style="font-size:0.76rem;color:#666666">' + e(user.email) + ' &bull; ' + e(user.studentId) + '</div></div>' +
       '</div>' +
       '<div class="auth-error-banner sk-hidden" id="sp-error-banner" role="alert"></div>' +
       '<form class="auth-form" id="sp-form">' +

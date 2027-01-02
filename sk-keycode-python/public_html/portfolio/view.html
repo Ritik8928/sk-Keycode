@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Student Portfolio &amp; Portal — SK KeyCode</title>
+  <title>Student Dashboard &amp; Portfolio — SK KeyCode</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,10 +14,14 @@
   <link rel="stylesheet" href="/assets/css/pages.css" />
   <link rel="stylesheet" href="/assets/css/portfolio.css" />
 </head>
-<body>
-  <main class="pf-wrapper" id="pf-view-root">
-    <div class="pf-card"><span class="sk-skeleton" style="height:240px"></span></div>
-  </main>
+<body data-shell="none" class="sd-body">
+  <div id="pf-view-root" class="sd-app-mount">
+    <div class="sd-loading-shell">
+      <div class="pf-card" style="max-width:720px;margin:48px auto;padding:28px">
+        <span class="sk-skeleton" style="height:220px"></span>
+      </div>
+    </div>
+  </div>
 
   <div id="pf-modal-root"></div>
 

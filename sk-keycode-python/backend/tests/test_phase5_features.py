@@ -1019,3 +1019,37 @@ def test_codelab_resumable_interactive_python_assets_and_ast_suspension():
         assert "EOFError: EOF when reading a line" in res_eof["stderr"]
 
     asyncio.run(run_resumable_test())
+
+
+def test_learn_dynamic_category_filtering_no_hardcoding(client, monkeypatch):
+    from app.repositories import curriculum_repo
+
+    tc, _ = client
+    notes_js_path = os.path.join(PY_ROOT_DIR, "public_html", "assets", "js", "pages", "notes-index.js")
+    with open(notes_js_path, "r", encoding="utf-8") as fh:
+        notes_js = fh.read()
+
+    for stale_cat in ("'Programming'", "'Web Dev'", "'CS Core'", "'AI & Future Tech'", "'DevOps & Cloud'"):
+        assert stale_cat not in notes_js
+
+    assert "['All']" in notes_js
+    assert "normalizeCategory" in notes_js
+    assert "buildCategories" in notes_js
+    assert "renderCategories" in notes_js
+    assert "renderSubjects" in notes_js
+    assert "No subjects found" in notes_js
+
+    sample_subjects = [
+        {"id": "s1", "slug": "html", "name": "HTML5", "category": "Web & Frontend", "description": "Markup", "_count": {"topics": 3}, "topics": []},
+        {"id": "s2", "slug": "python", "name": "Python", "category": "Languages", "description": "Core", "_count": {"topics": 5}, "topics": []},
+        {"id": "s3", "slug": "mysql", "name": "MySQL", "category": "Databases", "description": "SQL DB", "_count": {"topics": 4}, "topics": []},
+        {"id": "s4", "slug": "custom", "name": "Cloud 101", "category": "Cloud Native", "description": "Custom admin category", "_count": {"topics": 1}, "topics": []},
+    ]
+    monkeypatch.setattr(curriculum_repo, "list_subjects_with_topics_summary", lambda: sample_subjects)
+
+    resp = tc.get("/api/notes/subjects")
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert isinstance(payload.get("subjects"), list)
+    returned_cats = [s["category"] for s in payload["subjects"]]
+    assert returned_cats == ["Web & Frontend", "Languages", "Databases", "Cloud Native"]

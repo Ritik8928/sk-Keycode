@@ -36,7 +36,10 @@ def list_self_registered_students(
     q: str = "",
     conn: Optional[Connection] = None,
 ) -> List[Dict[str, Any]]:
-    conditions = ["role = 'STUDENT'", "is_self_registered = 1"]
+    conditions = [
+        "role = 'STUDENT'",
+        "(is_self_registered = 1 OR is_official_student = 0 OR registration_id IS NOT NULL)",
+    ]
     params: List[Any] = []
 
     if status:

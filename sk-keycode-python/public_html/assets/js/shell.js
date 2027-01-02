@@ -294,7 +294,7 @@
             '</div>' +
           '</div>' +
           '<div class="sk-notif-empty" style="padding:22px 16px">' +
-            '<p style="margin-bottom:12px;color:#334155;font-size:0.82rem;line-height:1.5">Sign in to view Admin Announcements and Website Recommendations tailored to your account.</p>' +
+            '<p style="margin-bottom:12px;color:#666666;font-size:0.82rem;line-height:1.5">Sign in to view Admin Announcements and Website Recommendations tailored to your account.</p>' +
             '<a href="/auth/login" class="sk-login-btn" style="display:inline-flex">' + icon('login', 14) + ' Sign In</a>' +
           '</div>' +
         '</div>'
@@ -582,11 +582,11 @@
         html +=
           '<div class="sk-chat-panel" id="sk-widget-panel">' +
             '<div class="sk-chat-header">' +
-              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;color:#111827">' +
+              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;color:#202124">' +
                 icon('sparkles', 16) + ' <span>SK AI Tutor</span>' +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px">' +
-                '<a href="/chatbot" title="Open Full Chat" style="font-size:0.75rem;font-weight:600;color:#dc2626">Full View</a>' +
+                '<a href="/chatbot" title="Open Full Chat" style="font-size:0.75rem;font-weight:600;color:#c62828">Full View</a>' +
                 '<button type="button" class="sk-notif-close-x" id="sk-widget-clear" title="Clear session">' + icon('trash', 13) + '</button>' +
                 '<button type="button" class="sk-notif-close-x" id="sk-widget-close" aria-label="Close chat">' + icon('x', 13) + '</button>' +
               '</div>' +

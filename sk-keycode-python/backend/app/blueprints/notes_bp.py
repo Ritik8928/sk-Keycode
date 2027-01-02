@@ -26,8 +26,12 @@ def notes_health():
 @notes_bp.get("/api/notes/courses")
 @authenticate_token
 def list_courses():
-    ensure_default_courses()
-    return jsonify({"courses": curriculum_repo.list_courses()})
+    published_only = str(
+        request.args.get("publishedOnly") or request.args.get("published") or ""
+    ).strip().lower() in ("1", "true")
+    if not curriculum_repo.list_courses():
+        ensure_default_courses()
+    return jsonify({"courses": curriculum_repo.list_courses(published_only=published_only)})
 
 
 @notes_bp.get("/api/notes/subjects")
@@ -126,11 +130,22 @@ def submit_assignment(assignment_id: str):
 @authenticate_token
 @require_admin
 def admin_create_course():
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        return jsonify({"error": "Invalid JSON request body."}), 400
     title = str(body.get("title") or "").strip()
     slug = str(body.get("slug") or _slugify(title)).strip()
     if not title or not slug:
         return jsonify({"error": "Course title is required"}), 400
+    if "isPublished" in body:
+        raw_is_published = body["isPublished"]
+        if not isinstance(raw_is_published, bool):
+            return jsonify({"error": "isPublished must be a boolean (true or false)."}), 400
+        is_published = raw_is_published
+    else:
+        is_published = True
     try:
         batches = body.get("batchTimings")
         course = curriculum_repo.create_course(
@@ -142,6 +157,7 @@ def admin_create_course():
             duration=str(body.get("duration") or "12 Weeks"),
             batch_timings=batches if isinstance(batches, list) else ["Morning", "Evening", "Weekend"],
             order=int(body.get("order") or 10),
+            is_published=is_published,
         )
         return jsonify({"course": course}), 201
     except Exception as exc:

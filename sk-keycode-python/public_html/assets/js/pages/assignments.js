@@ -35,7 +35,7 @@
       assignments = (d && d.assignments) || [];
       renderList();
     } catch (err) {
-      box.innerHTML = '<div class="asg-card" style="color:#dc2626">' + e(err && err.message ? err.message : 'Failed to load assignments.') + '</div>';
+      box.innerHTML = '<div class="asg-card" style="color:#c62828">' + e(err && err.message ? err.message : 'Failed to load assignments.') + '</div>';
     }
   }
 

@@ -33,8 +33,8 @@
   function diffColorStyle(diff) {
     if (diff === 'Easy') return 'color:#15803d';
     if (diff === 'Medium') return 'color:#d97706';
-    if (diff === 'Hard') return 'color:#dc2626';
-    return 'color:#374151';
+    if (diff === 'Hard') return 'color:#c62828';
+    return 'color:#666666';
   }
 
   function renderCertMilestone() {
@@ -48,7 +48,7 @@
     box.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">' +
         '<div>' +
-          '<strong style="font-size:0.96rem;color:#0f172a">' +
+          '<strong style="font-size:0.96rem;color:#202124">' +
             (unlocked ? '\uD83C\uDFC6 Certificate Unlocked (' + solvedCount + '/' + CERT_GOAL + ' Challenges Solved!)' : 'Certificate Milestone: ' + solvedCount + ' / ' + CERT_GOAL + ' Unique Challenges Solved') +
           '</strong>' +
           '<div style="font-size:0.82rem;color:var(--text-secondary);margin-top:2px">' +
@@ -153,7 +153,7 @@
       '</div>' +
       '<div class="pr-sig-banner">' +
         '<span>Required entry function: <code>' + e(problem.functionName || 'solve') + '</code></span>' +
-        '<span style="color:#4b5563;font-weight:600">Graded cleanly via Browser Web Worker + Server Validation</span>' +
+        '<span style="color:#666666;font-weight:600">Graded cleanly via Browser Web Worker + Server Validation</span>' +
       '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
         '<select id="pr-lang-select" class="lab-select">' +
@@ -210,7 +210,7 @@
     var r = lastSubmissionResult;
     if (r.errorMsg) {
       box.innerHTML =
-        '<div style="border-radius:12px;border:1px solid #fecaca;background:#fef2f2;padding:14px;color:#991b1b;font-size:0.86rem">' +
+        '<div style="border-radius:12px;border:1px solid #f5c6c6;background:#fff5f5;padding:14px;color:#c62828;font-size:0.86rem">' +
           '<strong>' + e(r.errorTitle || 'Grading Error') + ':</strong> ' + e(r.errorMsg) +
         '</div>';
       return;
@@ -218,9 +218,9 @@
 
     var passedAll = r.status === 'ACCEPTED';
     box.innerHTML =
-      '<div style="border-radius:12px;border:1px solid ' + (passedAll ? '#86efac' : '#fecaca') + ';background:var(--bg-card);padding:14px;display:flex;flex-direction:column;gap:8px">' +
+      '<div style="border-radius:12px;border:1px solid ' + (passedAll ? '#86efac' : '#f5c6c6') + ';background:var(--bg-card);padding:14px;display:flex;flex-direction:column;gap:8px">' +
         '<div style="display:flex;justify-content:space-between;align-items:center">' +
-          '<strong style="color:' + (passedAll ? '#15803d' : '#dc2626') + '">' +
+          '<strong style="color:' + (passedAll ? '#15803d' : '#c62828') + '">' +
             (passedAll ? '\u2713 ACCEPTED' : '\u2717 WRONG ANSWER') + ' (' + r.passedCount + ' / ' + r.totalCount + ' cases)' +
           '</strong>' +
           '<span style="font-size:0.78rem;color:var(--text-secondary)">Runtime: ' + (r.runtimeMs || 0) + ' ms</span>' +
@@ -230,7 +230,7 @@
             '<div class="pr-case-row">' +
               '<span><strong>Case #' + (i + 1) + '</strong> Input: <code>' + e(c.input) + '</code></span>' +
               '<span>Expected: <code>' + e(c.expected) + '</code> | Actual: <code>' + e(c.actual) + '</code></span>' +
-              '<span style="font-weight:700;color:' + (c.passed ? '#15803d' : '#dc2626') + '">' + (c.passed ? 'PASS' : 'FAIL') + '</span>' +
+              '<span style="font-weight:700;color:' + (c.passed ? '#15803d' : '#c62828') + '">' + (c.passed ? 'PASS' : 'FAIL') + '</span>' +
             '</div>'
           );
         }).join('') +
@@ -341,7 +341,7 @@
       problems = (pRes && pRes.problems) || [];
       if (problems.length && !selectedSlug) selectedSlug = problems[0].slug;
     } catch (err) {
-      document.getElementById('pr-list-mount').innerHTML = '<div style="color:#dc2626">' + e(err && err.message ? err.message : 'Failed to load problems.') + '</div>';
+      document.getElementById('pr-list-mount').innerHTML = '<div style="color:#c62828">' + e(err && err.message ? err.message : 'Failed to load problems.') + '</div>';
     }
 
     if (global.SKAuth.getState().user) {

@@ -58,7 +58,7 @@
               '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
                 '<span class="lrn-badge">' + e(t.difficulty || 'Beginner') + '</span>' +
                 '<span class="lrn-badge" style="background:var(--bg-card);border-color:var(--border);color:var(--text-secondary)">' + e(t.readTime || '10 min') + '</span>' +
-                '<span style="color:#dc2626;font-weight:700">&rarr;</span>' +
+                '<span style="color:#c62828;font-weight:700">&rarr;</span>' +
               '</div>' +
             '</a>'
           );
@@ -68,7 +68,7 @@
       mount.innerHTML =
         '<div class="subj-hero">' +
           '<div>' +
-            '<div style="font-size:0.78rem;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">' + e(subj.category || 'Course') + ' &bull; ' + topics.length + ' Chapters</div>' +
+            '<div style="font-size:0.78rem;font-weight:700;color:#c62828;text-transform:uppercase;margin-bottom:6px">' + e(subj.category || 'Course') + ' &bull; ' + topics.length + ' Chapters</div>' +
             '<h1 class="lrn-title">' + e(subj.name) + '</h1>' +
             '<p class="lrn-subtitle">' + e(subj.description) + '</p>' +
           '</div>' +
@@ -88,13 +88,13 @@
       if (err && (err.status === 401 || err.status === 403)) {
         mount.innerHTML =
           '<div class="subj-hero" style="display:block">' +
-            '<div style="font-size:0.78rem;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">STUDENT ACCESS</div>' +
+            '<div style="font-size:0.78rem;font-weight:700;color:#c62828;text-transform:uppercase;margin-bottom:6px">STUDENT ACCESS</div>' +
             '<h1 class="lrn-title">Sign in to read ' + e(slug.toUpperCase()) + ' chapters</h1>' +
             '<p class="lrn-subtitle" style="margin-bottom:16px">Full chapter syllabi and interactive Markdown lessons require your SK Classes Student ID session.</p>' +
             '<a href="/auth/login?redirect=' + encodeURIComponent(global.location.pathname) + '" class="sk-submit-btn">Sign In with Student ID &rarr;</a>' +
           '</div>';
       } else {
-        mount.innerHTML = '<div class="subj-hero"><h1>Subject not found</h1><p style="color:#dc2626">' + e(err && err.message ? err.message : '') + '</p></div>';
+        mount.innerHTML = '<div class="subj-hero"><h1>Subject not found</h1><p style="color:#c62828">' + e(err && err.message ? err.message : '') + '</p></div>';
       }
     }
   });
